@@ -1,0 +1,234 @@
+{
+  "游戏": "闪耀吧！噜咪",
+  "记录时间UTC": "2026-10-27T05:36:29.938456+00:00",
+  "素材策略": "仅使用游戏官网与哔哩哔哩游戏 Wiki 已存在的图片，不使用AI生成或重绘宠物。",
+  "官网HTML": {
+    "路径": "assets/originals/official-page.html",
+    "URL": "https://game.bilibili.com/lumi/",
+    "SHA256": "7923338e73d20ec2502024f5a97b7e90bb2c330da5d0e3bdbebeb155add75adc"
+  },
+  "素材": [
+    {
+      "id": "logo",
+      "名称": "游戏标志",
+      "来源页面": "https://game.bilibili.com/lumi/",
+      "来源性质": "哔哩哔哩游戏官网原图",
+      "原图URL": "https://i0.hdslb.com/bfs/game-static/d2ff5cad466fcf0714c748009c52351378d0995f.png",
+      "官网去重PNG列表零起始序号": 3,
+      "原图路径": "assets/originals/logo.png",
+      "原图SHA256": "322f8b5d69a5fe842dbfac35ebff0e2c32152145e426e0f412678ad31ab7065b",
+      "原图字节": 34797,
+      "原图尺寸": [
+        203,
+        126
+      ],
+      "输出路径": "public/assets/lumi/logo.png",
+      "输出SHA256": "322f8b5d69a5fe842dbfac35ebff0e2c32152145e426e0f412678ad31ab7065b",
+      "输出字节": 34797,
+      "输出尺寸": [
+        203,
+        126
+      ],
+      "处理": "原图逐字节复制",
+      "原图裁切区域XYXY": null,
+      "透明边裁切区域XYXY": null
+    },
+    {
+      "id": "hero",
+      "名称": "官方主视觉",
+      "来源页面": "https://game.bilibili.com/lumi/",
+      "来源性质": "哔哩哔哩游戏官网原图",
+      "原图URL": "https://i0.hdslb.com/bfs/game-static/47a6e8d60b9b923a2ea0e4795dc8aab265293ac5.jpg",
+      "官网去重PNG列表零起始序号": null,
+      "原图路径": "assets/originals/hero.jpg",
+      "原图SHA256": "c3bb65c957b5c5fc4f619a9df14ab4c5d218ba0dffc17e8f92f70cdda07e1167",
+      "原图字节": 811622,
+      "原图尺寸": [
+        1920,
+        1080
+      ],
+      "输出路径": "public/assets/lumi/hero.png",
+      "输出SHA256": "c776962d0a7f4e9ba8a71dcbc161c6b7e6d95014e90c3849cfc22dc416565a09",
+      "输出字节": 2154578,
+      "输出尺寸": [
+        1920,
+        1080
+      ],
+      "处理": "原始JPG无损转存PNG，保留解码像素",
+      "原图裁切区域XYXY": null,
+      "透明边裁切区域XYXY": null
+    },
+    {
+      "id": "fire",
+      "名称": "小火喵",
+      "来源页面": "https://game.bilibili.com/lumi/",
+      "来源性质": "哔哩哔哩游戏官网原图",
+      "原图URL": "https://i0.hdslb.com/bfs/game-static/82cccfee6acf97ba3ac6ad65afcb0a3d0a34a1db.png",
+      "官网去重PNG列表零起始序号": 44,
+      "原图路径": "assets/originals/fire-profile.png",
+      "原图SHA256": "657301a365bde36eedf006167ef383694d82f19c7b907c9a737ed6fd801fe36a",
+      "原图字节": 230795,
+      "原图尺寸": [
+        1476,
+        553
+      ],
+      "输出路径": "public/assets/lumi/fire.png",
+      "输出SHA256": "ed8a4d9bc649736ce41f52ba8db5021177ef9a7cc88703be76363e862a4b2fb2",
+      "输出字节": 81847,
+      "输出尺寸": [
+        303,
+        435
+      ],
+      "处理": "仅裁切右侧宠物区域与全透明边缘；无缩放、改色、重绘或生成",
+      "原图裁切区域XYXY": [
+        900,
+        0,
+        1380,
+        553
+      ],
+      "透明边裁切区域XYXY": [
+        69,
+        115,
+        372,
+        550
+      ]
+    },
+    {
+      "id": "capy",
+      "名称": "卡皮巴拉",
+      "来源页面": "https://game.bilibili.com/lumi/",
+      "来源性质": "哔哩哔哩游戏官网原图",
+      "原图URL": "https://i0.hdslb.com/bfs/game-static/dc3ab1cb1e67af8183ef9532f71de86983cc98d2.png",
+      "官网去重PNG列表零起始序号": 49,
+      "原图路径": "assets/originals/capy-profile.png",
+      "原图SHA256": "0ce3906cb22c679498b0d1b394d9e14dcb2eddb91150ec1e541f773a86868bb5",
+      "原图字节": 176582,
+      "原图尺寸": [
+        1476,
+        553
+      ],
+      "输出路径": "public/assets/lumi/capy.png",
+      "输出SHA256": "9e987009ebba8acdcf101f60030e182fa3872fdd50797e820550fa26778a0119",
+      "输出字节": 43292,
+      "输出尺寸": [
+        304,
+        431
+      ],
+      "处理": "仅裁切右侧宠物区域与全透明边缘；无缩放、改色、重绘或生成",
+      "原图裁切区域XYXY": [
+        900,
+        0,
+        1380,
+        553
+      ],
+      "透明边裁切区域XYXY": [
+        63,
+        107,
+        367,
+        538
+      ]
+    },
+    {
+      "id": "jelly",
+      "名称": "水母贝贝",
+      "来源页面": "https://game.bilibili.com/lumi/",
+      "来源性质": "哔哩哔哩游戏官网原图",
+      "原图URL": "https://i0.hdslb.com/bfs/game-static/aa0a7d0f420f775c8b3c964a434e2bf11a82a389.png",
+      "官网去重PNG列表零起始序号": 50,
+      "原图路径": "assets/originals/jelly-profile.png",
+      "原图SHA256": "daa622428249b08b88b415102a37aece1b852b432a1fd9e699b13803d5eef865",
+      "原图字节": 229732,
+      "原图尺寸": [
+        1476,
+        553
+      ],
+      "输出路径": "public/assets/lumi/jelly.png",
+      "输出SHA256": "ca851e6042e6c059e9354299244e3a00c64d0c6b9a2563b23d2962f25798665b",
+      "输出字节": 75349,
+      "输出尺寸": [
+        289,
+        348
+      ],
+      "处理": "仅裁切右侧宠物区域与全透明边缘；无缩放、改色、重绘或生成",
+      "原图裁切区域XYXY": [
+        900,
+        0,
+        1380,
+        553
+      ],
+      "透明边裁切区域XYXY": [
+        71,
+        131,
+        360,
+        479
+      ]
+    },
+    {
+      "id": "leaf",
+      "名称": "小叶鼠",
+      "来源页面": "https://game.bilibili.com/lumi/",
+      "来源性质": "哔哩哔哩游戏官网原图",
+      "原图URL": "https://i0.hdslb.com/bfs/game-static/04db8c0724e2de723ddde9fd0aeb3afd6b66819e.png",
+      "官网去重PNG列表零起始序号": 51,
+      "原图路径": "assets/originals/leaf-profile.png",
+      "原图SHA256": "d83f8da418a1cd0e86d12d8b45a29acedd060aac9b35f06424b62dc6d9a7264e",
+      "原图字节": 198230,
+      "原图尺寸": [
+        1476,
+        553
+      ],
+      "输出路径": "public/assets/lumi/leaf.png",
+      "输出SHA256": "18010516bd05ac2eed8d7813ab40d00c18da126baf5a6fa19b1e19e0781d72ff",
+      "输出字节": 55067,
+      "输出尺寸": [
+        229,
+        372
+      ],
+      "处理": "仅裁切右侧宠物区域与全透明边缘；无缩放、改色、重绘或生成",
+      "原图裁切区域XYXY": [
+        900,
+        0,
+        1380,
+        553
+      ],
+      "透明边裁切区域XYXY": [
+        92,
+        125,
+        321,
+        497
+      ]
+    },
+    {
+      "id": "shark",
+      "名称": "猫鲨",
+      "来源页面": "https://wiki.biligame.com/lumi/",
+      "来源性质": "哔哩哔哩游戏 Wiki 原图（社区资料）",
+      "原图URL": "https://patchwiki.biligame.com/images/lumi/f/f0/6wal6meeeku4kd1u534wocpgff3ir9y.png",
+      "官网去重PNG列表零起始序号": null,
+      "原图路径": "assets/originals/shark.png",
+      "原图SHA256": "ca526ec301476f638df5542c02b050844d465989e59351a4f857f296d8aa9918",
+      "原图字节": 40281,
+      "原图尺寸": [
+        400,
+        300
+      ],
+      "输出路径": "public/assets/lumi/shark.png",
+      "输出SHA256": "3af706cf7fbe16720cc5a9e2d8dc39c16409c86ef796496fe068caf03828be5d",
+      "输出字节": 37325,
+      "输出尺寸": [
+        163,
+        269
+      ],
+      "处理": "仅裁切右侧宠物区域与全透明边缘；无缩放、改色、重绘或生成",
+      "原图裁切区域XYXY": null,
+      "透明边裁切区域XYXY": [
+        117,
+        16,
+        280,
+        285
+      ]
+    }
+  ],
+  "原图总字节": 1722039,
+  "前端PNG总字节": 2482255
+}

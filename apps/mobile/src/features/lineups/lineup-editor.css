@@ -1,0 +1,51 @@
+.lineup-editor {
+  max-width: 760px;
+  padding: clamp(18px, 4vw, 36px);
+  display: grid;
+  gap: 20px;
+  justify-items: start;
+}
+
+.lineup-workspace, .lineup-editor-form, .lineup-editor-section, .lineup-slot { width: 100%; }
+.lineup-workspace, .lineup-editor-form, .lineup-form-fields, .lineup-editor-section, .lineup-slot {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.lineup-editor label {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.lineup-editor :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-weight: 400;
+}
+
+.lineup-editor textarea { resize: vertical; }
+.lineup-form-fields { margin: 0; padding: 0; border: 0; }
+.lineup-editor-section { border-top: 1px solid var(--line); padding-top: 18px; }
+.lineup-editor-section[open] > * + * { margin-top: 14px; }
+.lineup-editor summary { cursor: pointer; color: var(--active); font-weight: 600; }
+
+.lineup-slot {
+  margin: 0;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.lineup-slot legend { padding: 0 6px; font-weight: 600; }
+.lineup-slot .button { justify-self: start; }
+.lineup-snapshot { overflow-wrap: anywhere; white-space: pre-wrap; }
+.lineup-snapshot ul { margin: 4px 0 8px; }

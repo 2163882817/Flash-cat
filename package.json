@@ -3,27 +3,41 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview --host 127.0.0.1",
-    "test": "vitest run",
-    "typecheck": "tsc -b"
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": "11.25.0"
   },
-  "engines": { "node": ">=22.12.0" },
-  "dependencies": {
-    "lucide-react": "^0.468.0",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "react-router-dom": "^7.9.4"
+  "scripts": {
+    "dev": "pnpm --filter @lumi/mobile dev",
+    "dev:web": "pnpm --filter @lumi/web dev",
+    "dev:api": "pnpm --filter @lumi/api dev",
+    "build": "pnpm --filter @lumi/contracts typecheck && pnpm --filter @lumi/api-client typecheck && pnpm --filter @lumi/database typecheck && pnpm --filter @lumi/worker build && pnpm --filter @lumi/api build && pnpm --filter @lumi/web build && pnpm --filter @lumi/mobile build && pnpm --filter @lumi/admin build",
+    "preview": "pnpm --filter @lumi/mobile preview",
+    "test": "pnpm --filter @lumi/contracts test && pnpm --filter @lumi/api-client test && pnpm --filter @lumi/database test && pnpm --filter @lumi/api test && pnpm --filter @lumi/web test && pnpm --filter @lumi/mobile test && pnpm --filter @lumi/admin test && node --test scripts/tests/native.test.mjs scripts/tests/lumi-wiki.test.mjs",
+    "typecheck": "pnpm --filter @lumi/contracts typecheck && pnpm --filter @lumi/api-client typecheck && pnpm --filter @lumi/database typecheck && pnpm --filter @lumi/worker typecheck && pnpm --filter @lumi/api typecheck && pnpm --filter @lumi/web typecheck && pnpm --filter @lumi/mobile typecheck && pnpm --filter @lumi/admin typecheck",
+    "check:web:ssr": "pnpm --filter @lumi/web build && pnpm --filter @lumi/web test:ssr",
+    "check:assets": "node scripts/verify-assets.mjs && node scripts/sync-lumi-wiki.mjs --verify",
+    "sync:wiki": "node --use-env-proxy --use-system-ca scripts/sync-lumi-wiki.mjs --force",
+    "catalog:import": "node scripts/import-wiki-catalog.mjs",
+    "infra:status": "node scripts/check-infra.mjs",
+    "native:check": "node scripts/check-native.mjs",
+    "native:doctor": "pnpm --filter @lumi/mobile native:doctor",
+    "native:sync": "pnpm --filter @lumi/mobile native:sync",
+    "native:build": "pnpm --filter @lumi/mobile native:build",
+    "workspace:status": "node scripts/workspace-status.mjs",
+    "check": "pnpm workspace:status && pnpm check:assets && pnpm native:check && pnpm test && pnpm build",
+    "dev:admin": "pnpm --filter @lumi/admin dev",
+    "admin:start": "pwsh -NoProfile -File scripts/start-local-admin.ps1",
+    "admin:setup": "pnpm --filter @lumi/api admin:setup",
+    "admin:bootstrap": "pnpm --filter @lumi/api admin:bootstrap",
+    "admin:provision": "pnpm --filter @lumi/api admin:provision",
+    "dev:worker": "pnpm --filter @lumi/worker dev",
+    "search:index:init": "node scripts/search-index.mjs init",
+    "search:index:rebuild": "node scripts/search-index.mjs rebuild",
+    "search:index:status": "node scripts/search-index.mjs status"
   },
   "devDependencies": {
-    "@types/node": "^24.9.1",
-    "@types/react": "^19.2.2",
-    "@types/react-dom": "^19.2.2",
-    "@vitejs/plugin-react": "^5.0.4",
-    "typescript": "^5.9.3",
-    "vite": "^7.1.7",
-    "vitest": "^3.2.4"
+    "cheerio": "1.2.0"
   }
 }

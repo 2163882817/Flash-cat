@@ -1,0 +1,44 @@
+[
+  {
+    "role": "原始官网主视觉",
+    "file": "public/assets/lumi/hero.png",
+    "bytes": 2154578,
+    "sha256": "c776962d0a7f4e9ba8a71dcbc161c6b7e6d95014e90c3849cfc22dc416565a09"
+  },
+  {
+    "role": "原始官网标识",
+    "file": "public/assets/lumi/logo.png",
+    "bytes": 34797,
+    "sha256": "322f8b5d69a5fe842dbfac35ebff0e2c32152145e426e0f412678ad31ab7065b"
+  },
+  {
+    "role": "邮件主视觉",
+    "file": "apps/api/src/identity/email-assets/hero.jpg",
+    "bytes": 107292,
+    "sha256": "3979d08de5a526622b2581381e9e994d402e3570d08d0f0e5a36fdc0f2d04833"
+  },
+  {
+    "role": "邮件标识",
+    "file": "apps/api/src/identity/email-assets/logo.png",
+    "bytes": 34797,
+    "sha256": "322f8b5d69a5fe842dbfac35ebff0e2c32152145e426e0f412678ad31ab7065b"
+  },
+  {
+    "role": "底纹矢量源文件",
+    "file": "designs/email-verification/footer-source.svg",
+    "bytes": 1352,
+    "sha256": "891481624a39a70f476f619b821355348664496e110adf3acbe6552c90aee112"
+  },
+  {
+    "role": "邮件底纹",
+    "file": "apps/api/src/identity/email-assets/footer.png",
+    "bytes": 23995,
+    "sha256": "935e9fabfd1363f513de423d5cf9c1c6a698bf803a71ef958595c8dda66f22cd"
+  },
+  {
+    "role": "安全提示图标",
+    "file": "apps/api/src/identity/email-assets/shield.png",
+    "bytes": 1019,
+    "sha256": "ce632936eb8a102b1247b8785ae175d5b2afca548043d14a4557f9a9740a70a9"
+  }
+]

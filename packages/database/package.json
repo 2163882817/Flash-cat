@@ -1,0 +1,35 @@
+{
+  "name": "@lumi/database",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "validate": "prisma validate",
+    "generate": "prisma generate",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lumi/contracts": "workspace:*",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.4.3",
+    "@types/node": "24.19.2",
+    "dotenv": "17.4.2",
+    "prisma": "7.10.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "lumi": {
+    "status": "implemented",
+    "purpose": "身份/资料、邮箱密文检索、验证码与限流、同意/角色/关系及会话轮换/撤销；历史手机号仅保留"
+  }
+}

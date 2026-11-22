@@ -1,0 +1,1614 @@
+// 噜咪营地数据库 schema —— S1 身份、资料与同意记录（技术文档 §6.1、6.5）。
+// Analytics views and canonical source guards are owned by incremental analytics migrations.
+model AnalyticsFactEvent {
+ eventId String @id @map("event_id") @db.Uuid
+ kind String @db.VarChar(20)
+ postId String @map("post_id") @db.Uuid
+ commentId String? @map("comment_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ relatedUserId String? @map("related_user_id") @db.Uuid
+ sourceVersion Int @map("source_version")
+ revisionNo Int? @map("revision_no")
+ occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
+ @@index([occurredAt,kind])
+ @@map("analytics_fact_events")
+}
+model AnalyticsAccountExclusion {
+ userId String @id @map("user_id") @db.Uuid
+ category String @db.VarChar(8)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@map("analytics_account_exclusions")
+}
+// 范围：身份/资料、同意、角色、关系、社区会话及独立后台认证，共十九张表。
+// S1-2-7 补 sms_cn 身份格式/绑定保护；CHECK、函数与触发器见增量 SQL。
+// 关键字段与冻结契约对应：状态与可见性枚举引用 @lumi/contracts 的既有定义（ADR-0004）。
+// 邮箱与 UID 为应用层加密后的密文，检索用带密钥 HMAC（技术文档 §6.1），本层不存明文。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// 账号状态：docs/03 §6.1。deletion_pending 为注销 7 天撤回窗口中的状态。
+enum UserStatus {
+  ACTIVE
+  RESTRICTED
+  DELETION_PENDING
+  DELETED
+}
+
+// 资料与 UID 两个独立可见性开关，取值与 @lumi/contracts ProfileVisibility 一致，缺省私有。
+enum ProfileVisibility {
+  PRIVATE
+  PUBLIC
+}
+
+model User {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  status UserStatus @default(ACTIVE)
+  notificationPreferences NotificationPreference?
+  notificationsSuspended Boolean @default(false) @map("notifications_suspended")
+  // 年龄段字典（未成年人流程）待运营确认后定义取值，先保留可空（docs/03 §6.1、PRD §10）。
+  ageBand String? @map("age_band")
+
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  revision  Int       @default(1)
+
+  loginIdentities LoginIdentity[]
+  sessions        Session[]
+  profile         Profile?
+  gameProfile     GameProfile?
+  consentRecords  ConsentRecord[]
+  roleGrants         UserRole[] @relation("RoleSubject")
+  issuedRoleGrants   UserRole[] @relation("RoleGrantor")
+  revokedRoleGrants  UserRole[] @relation("RoleRevoker")
+  following Follow[] @relation("Follower")
+  followers Follow[] @relation("Followee")
+  blocking  Block[]  @relation("Blocker")
+  blockedBy Block[]  @relation("Blocked")
+  profileRevisions ProfileRevision[]
+  adminAccount AdminAccount?
+  adminAuditEvents AdminAuditEvent[]
+  deletionRequests AccountDeletionRequest[]
+  posts Post[]
+  postSubmissionKeys PostSubmissionKey[]
+
+  @@index([status])
+  @@map("users")
+ questionImages QuestionImage[]
+ postDrafts PostDraft[]
+ lineupDrafts LineupDraft[]
+ lineups Lineup[]
+ lineupInteractions LineupInteraction[]
+ recruitments Recruitment[]
+ recruitmentApplications RecruitmentApplication[]
+ recruitmentApplicationEvents ApplicationEvent[]
+ recruitmentApplicationRequests RecruitmentApplicationRequest[]
+ recruitmentMessages RecruitmentMessage[]
+ recruitmentNotificationActs RecruitmentNotificationEvent[] @relation("RecruitmentNotificationActor")
+ recruitmentNotificationReceipts RecruitmentNotificationEvent[] @relation("RecruitmentNotificationRecipient")
+}
+
+// F09: reversible suspension only. Final erasure is a later privacy workflow.
+model AccountDeletionRequest {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  requestedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("requested_at") @db.Timestamptz(6)
+  withdrawUntil DateTime @map("withdraw_until") @db.Timestamptz(6)
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  status String @default("PENDING") @db.VarChar(10)
+  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
+  @@map("account_deletion_requests")
+}
+
+// 登录身份：provider 当前为 email；同邮箱重复注册由服务层判定，接口不暴露注册状态。
+model LoginIdentity {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+  // email 为当前邮箱身份类别；历史 sms_cn 数据保留，不自动转换。
+  provider            String
+  // encrypted_identifier：应用层加密后的邮箱密文；identifier_hmac：带密钥 HMAC，用于等值检索与防猜。
+  encryptedIdentifier String @map("encrypted_identifier")
+  identifierHmac      String @map("identifier_hmac")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, identifierHmac])
+  @@index([userId])
+  @@map("login_identities")
+}
+
+// 会话：每设备独立、refresh_hash 仅存哈希、同 family 轮换与重放撤销（docs/03 §8.2）。
+model Session {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+  // 服务端签发的随机 UUIDv4 标识，不接受设备名或硬件指纹。
+  deviceId String @map("device_id")
+  // 初始 refresh token 的不可变摘要；当前摘要/消费历史见 refreshTokens，不存原文。
+  refreshHash String @map("refresh_hash") @db.VarChar(64)
+  familyId    String @unique @default(dbgenerated("gen_random_uuid()")) @map("family_id") @db.Uuid
+
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  refreshTokens SessionRefreshToken[]
+
+  @@unique([refreshHash])
+  @@index([userId])
+  @@index([userId, deviceId])
+  @@map("sessions")
+}
+
+model SessionRefreshToken {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId       String    @map("session_id") @db.Uuid
+  refreshHash     String    @unique @map("refresh_hash") @db.VarChar(64)
+  previousTokenId String?   @unique @map("previous_token_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  consumedAt      DateTime? @map("consumed_at") @db.Timestamptz(6)
+
+  session       Session @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  previousToken SessionRefreshToken? @relation("RefreshChain", fields: [previousTokenId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  nextToken     SessionRefreshToken? @relation("RefreshChain")
+
+  @@index([sessionId])
+  // 单个未消费头与初始记录的部分唯一索引在增量 SQL 中定义。
+  @@map("session_refresh_tokens")
+}
+
+// 社区资料：一对一；同名允许存在，身份由 users.id 区分（规格 §2.2）。
+model Profile {
+  userId String @id @map("user_id") @db.Uuid
+
+  nickname String @db.VarChar(20)
+  // 头像为媒体对象 ID；media_objects 表随 S2 媒体条目落地后补外键。
+  avatarMediaId String? @map("avatar_media_id") @db.Uuid
+  bio           String  @default("") @db.VarChar(200)
+  // 当前公开快照；复合外键确保快照属于本人。资料编辑与审核流程后续接入。
+  publicRevisionId String? @map("public_revision_id") @db.Uuid
+  interestIds String[] @default([]) @map("interest_ids") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  revision  Int      @default(1)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  publicRevision ProfilePublication? @relation("CurrentPublicProfile", fields: [userId, publicRevisionId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict, map: "profiles_public_publication_fkey")
+  publications ProfilePublication[] @relation("ProfilePublications")
+
+  @@index([nickname])
+  @@map("profiles")
+}
+
+// Immutable public reading snapshot; no profile edit/review API is exposed in F04.
+model ProfilePublication {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  nickname String @db.VarChar(20)
+  avatarMediaId String? @map("avatar_media_id") @db.Uuid
+  bio String @default("")
+  interestIds String[] @default([]) @map("interest_ids") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  profile Profile @relation("ProfilePublications", fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Restrict)
+  currentFor Profile[] @relation("CurrentPublicProfile")
+
+  @@unique([userId, id], map: "profile_publications_user_id_id_key")
+  @@map("profile_publications")
+}
+
+// 资料修改审核队列（F08，规格 §2.2）：先审后展示；批准后生成新的不可变公开快照。
+// 状态 CHECK、单一待审唯一索引与已决行保护触发器见增量 SQL；此处仅承载字段与关系。
+model ProfileRevision {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  nickname String @db.VarChar(20)
+  avatarMediaId String? @map("avatar_media_id") @db.Uuid
+  bio String @default("")
+  interestIds String[] @default([]) @map("interest_ids") @db.Uuid
+  status String @default("PENDING_REVIEW") @db.VarChar(16)
+  misleading Boolean @default(false)
+  rejectReason String? @map("reject_reason") @db.VarChar(500)
+  reviewedByAdminId String? @map("reviewed_by_admin_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewer AdminAccount? @relation("ProfileReviewedRevisions", fields: [reviewedByAdminId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@map("profile_revisions")
+}
+
+// 游戏自述资料：玩家自填，始终标注未验证；UID 为密文且默认私有（规格 §2.2、ADR-0004）。
+model GameProfile {
+  userId String @id @map("user_id") @db.Uuid
+
+  // 平台与区服为运营字典 ID；game_platforms / servers 字典表随字典条目落地后补外键。
+  platformId String? @map("platform_id") @db.Uuid
+  serverId   String? @map("server_id") @db.Uuid
+  roleName   String? @map("role_name")
+  // 应用层加密后的 UID 密文，仅授权场景受控解密。
+  encryptedUid String? @map("encrypted_uid")
+
+  // 两个独立开关：整个游戏资料与 UID 各自缺省私有（ADR-0004 双开关语义）。
+  visibility    ProfileVisibility @default(PRIVATE)
+  uidVisibility ProfileVisibility @default(PRIVATE) @map("uid_visibility")
+
+  // 自述与验证来源；首版仅玩家自报（UNVERIFIED），官方核验为后续独立能力。
+  verificationSource String? @map("verification_source")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  revision  Int      @default(1)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("game_profiles")
+}
+
+enum ConsentDocumentType {
+  USER_AGREEMENT
+  PRIVACY_POLICY
+}
+
+enum ConsentDecision {
+  ACCEPTED
+  WITHDRAWN
+}
+
+// 每次明确动作单独记录；不是当前授权状态或注册资格的快捷开关。
+// 文档版本格式由增量 SQL 的 CHECK 约束保证；不存 IP、设备、手机号或 UID。
+model ConsentRecord {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  // 内部写入序号，解决同一时间戳下的历史排序；不是业务对象 ID 或并发授权证明。
+  eventSequence   BigInt              @unique(map: "consent_records_event_sequence_key") @default(autoincrement()) @map("event_sequence")
+  userId          String              @map("user_id") @db.Uuid
+  documentType    ConsentDocumentType  @map("document_type")
+  documentVersion String              @map("document_version") @db.VarChar(64)
+  // 无默认决定：缺省不能被解释为同意。
+  decision        ConsentDecision
+  // 数据库记录时间，调用方不能通过追加入口回填或伪造。
+  recordedAt      DateTime            @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, documentType, documentVersion, eventSequence], map: "consent_records_user_document_history_idx")
+  @@map("consent_records")
+}
+
+enum RoleCode {
+  BOARD_MODERATOR
+  DATA_EDITOR
+  OPERATOR
+  SUPER_ADMIN
+}
+
+enum RoleScope {
+  GLOBAL
+  BOARD
+}
+
+// 授权范围需要真实外键，仅建立板块标识；完整运营配置与社区页面另行接入。
+model Board {
+  catalogued Boolean @default(false)
+  postingEnabled Boolean @default(false) @map("posting_enabled")
+  postRevisions PostRevision[]
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug      String   @unique @db.VarChar(64)
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  revision  Int      @default(1)
+  roleGrants UserRole[]
+
+  @@map("boards")
+}
+
+// 固定角色字典，角色不等于认证标识或具体操作许可。
+model Role {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code      RoleCode  @unique
+  scope     RoleScope
+  label     String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  revision  Int       @default(1)
+  grants    UserRole[]
+
+  @@unique([id, scope])
+  @@map("roles")
+}
+
+model UserRole {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  roleId       String    @map("role_id") @db.Uuid
+  scope        RoleScope
+  boardId      String?   @map("board_id") @db.Uuid
+  grantedById  String    @map("granted_by_id") @db.Uuid
+  grantReason  String    @map("grant_reason") @db.VarChar(500)
+  grantedAt    DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedById  String?   @map("revoked_by_id") @db.Uuid
+  revokeReason String?   @map("revoke_reason") @db.VarChar(500)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  revision     Int       @default(1)
+
+  user      User  @relation("RoleSubject", fields: [userId], references: [id], onDelete: Restrict)
+  grantor   User  @relation("RoleGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
+  revoker   User? @relation("RoleRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  role      Role  @relation(fields: [roleId, scope], references: [id, scope], onDelete: Restrict)
+  board     Board? @relation(fields: [boardId], references: [id], onDelete: Restrict)
+
+  @@index([userId, revokedAt])
+  @@index([boardId])
+  @@map("user_roles")
+}
+
+// 当前关系行，不承担操作历史；取消关系通过删除完成，不允许原地改写双方。
+model Follow {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  followerId String   @map("follower_id") @db.Uuid
+  followeeId String   @map("followee_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  follower User @relation("Follower", fields: [followerId], references: [id], onDelete: Restrict)
+  followee User @relation("Followee", fields: [followeeId], references: [id], onDelete: Restrict)
+
+  @@unique([followerId, followeeId])
+  @@index([followeeId])
+  @@map("follows")
+}
+
+model Block {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockerId String   @map("blocker_id") @db.Uuid
+  blockedId String   @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Restrict)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Restrict)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+model AdminAccount {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ userId String @unique @map("user_id") @db.Uuid
+ loginName String @unique @map("login_name") @db.VarChar(48)
+ passwordHash String @map("password_hash")
+ credentialVersion Int @default(1) @map("credential_version")
+ enabled Boolean @default(true)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ sessions AdminSession[]
+ auditEvents AdminAuditEvent[]
+ recommendationRevisions RecommendationRevision[]
+ postReviewCases PostReviewCase[]
+ postReviewEvents PostReviewEvent[]
+ lineupReviewDecisions LineupReviewDecision[]
+ reviewedProfileRevisions ProfileRevision[] @relation("ProfileReviewedRevisions")
+ @@map("admin_accounts")
+}
+model AdminSession {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ adminId String @map("admin_id") @db.Uuid
+ tokenHash String @unique @map("token_hash") @db.VarChar(64)
+ credentialVersion Int @map("credential_version")
+ createdAt DateTime @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ lastSeenAt DateTime @map("last_seen_at") @db.Timestamptz(6)
+ passwordVerifiedAt DateTime @map("password_verified_at") @db.Timestamptz(6)
+ revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+ account AdminAccount @relation(fields:[adminId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([adminId],map:"admin_sessions_account_idx")
+ @@map("admin_sessions")
+}
+model AdminAuthRateEvent {
+ id BigInt @id @default(autoincrement())
+ bucket String @db.VarChar(8)
+ bucketKey String @map("bucket_key") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([bucket,bucketKey,createdAt],map:"admin_auth_rate_bucket_idx")
+ @@map("admin_auth_rate_events")
+}
+model AdminAuditEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ eventSequence BigInt @unique @default(autoincrement()) @map("event_sequence")
+ adminId String? @map("admin_id") @db.Uuid
+ actorUserId String? @map("actor_user_id") @db.Uuid
+ action String @db.VarChar(32)
+ outcome String @db.VarChar(8)
+ reason String @db.VarChar(500)
+ beforeSummary Json @default("{}") @map("before_summary") @db.JsonB
+ afterSummary Json @default("{}") @map("after_summary") @db.JsonB
+ requestId String? @map("request_id") @db.VarChar(128)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ account AdminAccount? @relation(fields:[adminId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User? @relation(fields:[actorUserId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([adminId,eventSequence],map:"admin_audit_account_sequence_idx")
+ @@map("admin_audit_events")
+}
+
+// Email-only registration/login challenges: no plaintext email or code.
+model AuthEmailChallenge {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ identifierHmac String @map("identifier_hmac")
+ purpose String @db.VarChar(8)
+ codeHash String @map("code_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
+ consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+ invalidatedAt DateTime? @map("invalidated_at") @db.Timestamptz(6)
+ failedAttempts Int @default(0) @map("failed_attempts")
+ @@index([identifierHmac,purpose,createdAt],map:"auth_email_challenges_address_purpose_idx")
+ @@map("auth_email_challenges")
+}
+model AuthRateEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bucket String @db.VarChar(8)
+ bucketKey String @map("bucket_key")
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([bucket,bucketKey,createdAt],map:"auth_rate_events_bucket_key_created_idx")
+ @@map("auth_rate_events")
+}
+
+// Development private byte storage; production requires an object-storage adapter.
+model QuestionImage {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ purpose String @db.VarChar(16)
+ declaredType String @map("declared_type") @db.VarChar(16)
+ declaredBytes Int @map("declared_bytes")
+ tokenHash String @map("token_hash") @db.VarChar(64)
+ status String @default("PENDING_UPLOAD") @db.VarChar(16)
+ sourceBytes Bytes? @map("source_bytes")
+ displayBytes Bytes? @map("display_bytes")
+ thumbnailBytes Bytes? @map("thumbnail_bytes")
+ width Int?
+ height Int?
+ actualType String? @map("actual_type") @db.VarChar(16)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @default(dbgenerated("clock_timestamp()+interval '10 minutes'")) @map("expires_at") @db.Timestamptz(6)
+ cleanupAt DateTime @default(dbgenerated("clock_timestamp()+interval '24 hours'")) @map("cleanup_at") @db.Timestamptz(6)
+ postId String? @map("post_id") @db.Uuid
+ owner User @relation(fields:[ownerId],references:[id],onDelete:Restrict)
+ post Post? @relation(fields:[postId],references:[id],onDelete:Restrict)
+ @@unique([id,ownerId])
+ @@index([ownerId,createdAt],map:"question_images_owner_created")
+ draftRefs PostDraftImage[]
+ position Int @default(0)
+ @@unique([postId,position],map:"question_images_post_position")
+ @@map("question_images")
+}
+model Post {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ authorId String @map("author_id") @db.Uuid
+ type String @default("QUESTION") @db.VarChar(16)
+ status String @default("PENDING_REVIEW") @db.VarChar(16)
+ revision Int @default(1)
+ publishedRevision Int? @map("published_revision")
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ author User @relation(fields:[authorId],references:[id],onDelete:Restrict)
+ revisions PostRevision[] @relation("PostRevisionHistory")
+ currentRevision PostRevision @relation("CurrentPostRevision",fields:[id,revision],references:[postId,revisionNo],onDelete:NoAction,onUpdate:NoAction,map:"posts_current_revision")
+ reviewCases PostReviewCase[]
+ images QuestionImage[]
+ drafts PostDraft[]
+ submissions PostSubmissionKey[]
+ @@unique([id,revision])
+ @@map("posts")
+}
+model PostRevision {
+ tagIds String[] @default([]) @map("tag_ids") @db.Uuid
+ boardId String? @map("board_id") @db.Uuid
+ board Board? @relation(fields:[boardId],references:[id],onDelete:Restrict)
+ tags PostRevisionTag[]
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ title String @db.VarChar(60)
+ plainText String @map("plain_text")
+ bodyJson Json @map("body_json") @db.JsonB
+ docSchemaVersion Int @default(0) @map("doc_schema_version")
+ templateData Json @default("{}") @map("template_data") @db.JsonB
+ versionLabel String @map("version_label") @db.VarChar(60)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ post Post @relation("PostRevisionHistory",fields:[postId],references:[id],onDelete:Restrict)
+ reviewCases PostReviewCase[]
+ currentFor Post? @relation("CurrentPostRevision")
+ @@unique([postId,revisionNo])
+ @@index([boardId,postId,revisionNo],map:"post_revisions_board_filter")
+ @@map("post_revisions")
+}
+model PostSubmissionKey {
+ authorId String @map("author_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ postId String @map("post_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ author User @relation(fields:[authorId],references:[id],onDelete:Restrict)
+ post Post @relation(fields:[postId],references:[id],onDelete:Restrict)
+ @@id([authorId,key])
+ @@map("post_submission_keys")
+}
+
+// Review cases pin immutable first revisions; approval is separate from publication.
+model PostReviewCase {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ version Int @default(1)
+ state String @default("PENDING_REVIEW") @db.VarChar(16)
+ lastReason String? @map("last_reason") @db.VarChar(500)
+ lastAdminId String? @map("last_admin_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ post Post @relation(fields:[postId],references:[id],onDelete:Restrict)
+ revision PostRevision @relation(fields:[postId,revisionNo],references:[postId,revisionNo],onDelete:NoAction,onUpdate:NoAction)
+ lastAdmin AdminAccount? @relation(fields:[lastAdminId],references:[id],onDelete:Restrict)
+ events PostReviewEvent[]
+ @@unique([postId,revisionNo])
+ @@index([state,id],map:"post_review_queue")
+ @@map("post_review_cases")
+}
+model PostReviewEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ version Int
+ action String @db.VarChar(8)
+ fromState String @map("from_state") @db.VarChar(16)
+ toState String @map("to_state") @db.VarChar(16)
+ reason String @db.VarChar(500)
+ adminId String @map("admin_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ requestId String? @map("request_id") @db.VarChar(128)
+ reviewCase PostReviewCase @relation(fields:[caseId],references:[id],onDelete:Restrict)
+ admin AdminAccount @relation(fields:[adminId],references:[id],onDelete:Restrict)
+ @@unique([caseId,version])
+ @@map("post_review_events")
+}
+
+// Publication facts and consumer receipts are append-only; SQL migrations enforce composite FKs.
+model PostPublication {
+ postId String @map("post_id") @db.Uuid
+ reviewVersion Int @map("review_version")
+ revisionNo Int @map("revision_no")
+ eventId String @unique @map("event_id") @db.Uuid
+ publishedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("published_at") @db.Timestamptz(6)
+ @@id([postId,revisionNo,reviewVersion])
+ @@map("post_publications")
+}
+model OutboxEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ reviewVersion Int @map("review_version")
+ eventType String @map("event_type") @db.VarChar(32)
+ state String @default("PENDING") @db.VarChar(8)
+ attempts Int @default(0)
+ nextAttemptAt DateTime @default(dbgenerated("clock_timestamp()")) @map("next_attempt_at") @db.Timestamptz(6)
+ lastError String? @map("last_error") @db.VarChar(32)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+ @@unique([postId,revisionNo,reviewVersion])
+ @@unique([id,postId,revisionNo,reviewVersion])
+ @@map("outbox_events")
+}
+model JobRun {
+ eventId String @id @map("event_id") @db.Uuid
+ outcome String @db.VarChar(8)
+ completedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("completed_at") @db.Timestamptz(6)
+ @@map("job_runs")
+}
+
+// S2-7: composite ownership FKs and append-only state/event guards are enforced in SQL.
+model PostReportCase {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ version Int @default(1)
+ status String @default("SUBMITTED") @db.VarChar(16)
+ result String? @db.VarChar(500)
+ lastAdminId String? @map("last_admin_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@unique([id,postId,revisionNo])
+ @@index([status,id],map:"post_report_queue")
+ @@map("post_report_cases")
+}
+model PostReport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ reporterId String @map("reporter_id") @db.Uuid
+ reason String @db.VarChar(24)
+ details String @db.VarChar(1000)
+ evidence String @db.VarChar(1000)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([reporterId,postId,revisionNo])
+ @@index([reporterId,id],map:"post_reports_owner")
+ @@map("post_reports")
+}
+model ReportSubmissionKey {
+ reporterId String @map("reporter_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ reportId String @map("report_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([reporterId,key])
+ @@map("report_submission_keys")
+}
+model ReportCaseEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ version Int
+ fromState String @map("from_state") @db.VarChar(16)
+ toState String @map("to_state") @db.VarChar(16)
+ result String @db.VarChar(500)
+ adminId String @map("admin_id") @db.Uuid
+ requestId String? @map("request_id") @db.VarChar(128)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([caseId,version])
+ @@map("report_case_events")
+}
+
+model QuestionRevisionKey {
+ authorId String @map("author_id") @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ revisionNo Int @map("revision_no")
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([authorId,postId,key])
+ @@map("question_revision_keys")
+}
+
+model PostDraft {
+ id String @id @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ postId String? @map("post_id") @db.Uuid
+ kind String @db.VarChar(8)
+ revision Int @default(1)
+ status String @default("ACTIVE") @db.VarChar(9)
+ payload Json @db.JsonB
+ lastOperation String @map("last_operation") @db.Uuid
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @map("updated_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ owner User @relation(fields:[ownerId],references:[id],onDelete:Restrict)
+ post Post? @relation(fields:[postId],references:[id],onDelete:Restrict)
+ images PostDraftImage[]
+ @@unique([id,ownerId])
+ @@index([expiresAt],map:"post_drafts_expiry")
+ @@map("post_drafts")
+}
+model PostDraftImage {
+ draftId String @map("draft_id") @db.Uuid
+ mediaId String @map("media_id") @db.Uuid
+ draft PostDraft @relation(fields:[draftId],references:[id],onDelete:Cascade)
+ media QuestionImage @relation(fields:[mediaId],references:[id],onDelete:Restrict)
+ @@id([draftId,mediaId])
+ @@index([mediaId],map:"post_draft_media")
+ @@map("post_draft_images")
+}
+
+
+model RecommendationRevision {
+ revision Int @id
+ weights Json @db.JsonB
+ featured Json @db.JsonB
+ reason String @db.VarChar(200)
+ adminId String? @map("admin_id") @db.Uuid
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ editor AdminAccount? @relation(fields:[adminId],references:[id],onDelete:Restrict)
+ heads RecommendationHead[]
+ @@map("recommendation_revisions")
+}
+model RecommendationHead {
+ id Int @id
+ revision Int
+ current RecommendationRevision @relation(fields:[revision],references:[revision],onDelete:Restrict)
+ @@map("recommendation_head")
+}
+
+model PostTaxonomyTag {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ slug String @unique @db.VarChar(64)
+ name String @db.VarChar(30)
+ enabled Boolean @default(true)
+ revisions PostRevisionTag[]
+ @@map("post_taxonomy_tags")
+}
+model PostRevisionTag {
+ postId String @map("post_id") @db.Uuid
+ revisionNo Int @map("revision_no")
+ tagId String @map("tag_id") @db.Uuid
+ revision PostRevision @relation(fields:[postId,revisionNo],references:[postId,revisionNo],onDelete:Restrict)
+ tag PostTaxonomyTag @relation(fields:[tagId],references:[id],onDelete:Restrict)
+ @@id([postId,revisionNo,tagId])
+ @@index([tagId,postId,revisionNo],map:"post_revision_tags_filter")
+ @@map("post_revision_tags")
+}
+// S3-5-1: SQL migration also enforces same-post reply roots, immutable history
+// and deferred revision/event integrity. These constraints are SQL-owned.
+model Comment {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ sequence BigInt @unique @default(autoincrement())
+ postId String @map("post_id") @db.Uuid
+ authorId String @map("author_id") @db.Uuid
+ parentId String? @map("parent_id") @db.Uuid
+ rootId String? @map("root_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ status String @default("PENDING_REVIEW") @db.VarChar(16)
+ version Int @default(1)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+ lastReason String? @map("last_reason") @db.VarChar(500)
+ @@unique([id,postId])
+ @@map("comments")
+}
+// Foreign keys and decision snapshots are enforced by the comment_appeals SQL migration.
+model CommentAppeal {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ sequence BigInt @unique @default(autoincrement())
+ commentId String @map("comment_id") @db.Uuid
+ authorId String @map("author_id") @db.Uuid
+ decisionVersion Int @map("decision_version")
+ version Int @default(1)
+ reason String
+ decisionReason String @map("decision_reason") @db.VarChar(500)
+ status String @default("SUBMITTED") @db.VarChar(16)
+ result String?
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@unique([commentId,decisionVersion])
+ @@index([authorId,sequence])
+ @@index([status,sequence])
+ @@map("comment_appeals")
+}
+// Independent reviewers, final outcomes and restore-event links are SQL-owned.
+model CommentAppealReview {
+ appealId String @id @map("appeal_id") @db.Uuid
+ commentId String @map("comment_id") @db.Uuid
+ reviewerAdminId String @map("reviewer_admin_id") @db.Uuid
+ reviewerUserId String @map("reviewer_user_id") @db.Uuid
+ action String @db.VarChar(8)
+ reason String @db.VarChar(500)
+ effect String @db.VarChar(24)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ expectedAppealVersion Int @map("expected_appeal_version")
+ expectedCommentVersion Int @map("expected_comment_version")
+ restoredCommentVersion Int? @map("restored_comment_version")
+ requestId String? @map("request_id") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@map("comment_appeal_reviews")
+}
+model CommentRevision {
+ commentId String @map("comment_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ body String
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@id([commentId,revisionNo])
+ @@map("comment_revisions")
+}
+model CommentSubmissionKey {
+ authorId String @map("author_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ commentId String @map("comment_id") @db.Uuid
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([authorId,key])
+ @@map("comment_submission_keys")
+}
+model CommentReviewEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ commentId String @map("comment_id") @db.Uuid
+ version Int
+ action String @db.VarChar(10)
+ fromState String @map("from_state") @db.VarChar(16)
+ toState String @map("to_state") @db.VarChar(16)
+ reason String @db.VarChar(500)
+ actorUserId String @map("actor_user_id") @db.Uuid
+ adminId String? @map("admin_id") @db.Uuid
+ requestId String? @map("request_id") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([commentId,version])
+ @@map("comment_review_events")
+}
+// Comment report foreign keys, partial open-case index and immutable event
+// chains are owned by 20261109110000_comment_reports/migration.sql.
+model CommentReportCase {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ commentId String @map("comment_id") @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ version Int @default(1)
+ status String @default("SUBMITTED") @db.VarChar(16)
+ result String? @db.VarChar(500)
+ lastAdminId String? @map("last_admin_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@unique([id,commentId,revisionNo])
+ @@index([status,id],map:"comment_report_queue")
+ @@map("comment_report_cases")
+}
+model CommentReport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ commentId String @map("comment_id") @db.Uuid
+ revisionNo Int @default(1) @map("revision_no")
+ reporterId String @map("reporter_id") @db.Uuid
+ reason String @db.VarChar(24)
+ details String @db.VarChar(1000)
+ evidence String @db.VarChar(1000)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([reporterId,commentId,revisionNo])
+ @@index([reporterId,id],map:"comment_reports_owner")
+ @@map("comment_reports")
+}
+model CommentReportSubmissionKey {
+ reporterId String @map("reporter_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ reportId String @map("report_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([reporterId,key])
+ @@map("comment_report_submission_keys")
+}
+model CommentReportEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ version Int
+ fromState String @map("from_state") @db.VarChar(16)
+ toState String @map("to_state") @db.VarChar(16)
+ result String @db.VarChar(500)
+ adminId String @map("admin_id") @db.Uuid
+ requestId String? @map("request_id") @db.VarChar(128)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([caseId,version])
+ @@map("comment_report_events")
+}
+
+// Resolution foreign keys and automatic invalidation are SQL migration owned.
+model QuestionResolution {
+ postId String @id @map("post_id") @db.Uuid
+ version Int
+ resolved Boolean
+ acceptedCommentId String? @map("accepted_comment_id") @db.Uuid
+ @@map("question_resolutions")
+}
+model QuestionResolutionEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ version Int
+ action String @db.VarChar(24)
+ resolved Boolean
+ acceptedCommentId String? @map("accepted_comment_id") @db.Uuid
+ actorId String? @map("actor_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([postId,version])
+ @@map("question_resolution_events")
+}
+model QuestionResolutionKey {
+ ownerId String @map("owner_id") @db.Uuid
+ key String @db.VarChar(128)
+ postId String @map("post_id") @db.Uuid
+ requestHash String @map("request_hash") @db.VarChar(64)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([ownerId,key])
+ @@map("question_resolution_keys")
+}
+
+model PostLike {
+ postId String @map("post_id") @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ liked Boolean
+ version Int
+ @@id([postId,ownerId])
+ @@map("post_likes")
+}
+model PostLikeKey {
+ ownerId String @map("owner_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([ownerId,key])
+ @@map("post_like_keys")
+}
+
+model HelpfulVote {
+ // Generated by the insert trigger; pre-migration votes retain null source metadata.
+ eventId String? @unique @map("event_id") @db.Uuid
+ markedAt DateTime? @map("marked_at") @db.Timestamptz(6)
+ kind String @db.VarChar(8)
+ targetId String @map("target_id") @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ answerId String? @map("answer_id") @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ active Boolean
+ version Int
+ @@id([kind,targetId,ownerId])
+ @@map("helpful_votes")
+}
+model HelpfulKey {
+ ownerId String @map("owner_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([ownerId,key])
+ @@map("helpful_keys")
+}
+
+model PostBookmark {
+ postId String @map("post_id") @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ saved Boolean
+ version Int
+ sequence BigInt @unique @default(autoincrement())
+ savedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("saved_at") @db.Timestamptz(6)
+ @@id([postId,ownerId])
+ @@map("post_bookmarks")
+}
+model PostBookmarkKey {
+ ownerId String @map("owner_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([ownerId,key])
+ @@map("post_bookmark_keys")
+}
+
+model CommentImage {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ purpose String @db.VarChar(16)
+ declaredType String @map("declared_type") @db.VarChar(16)
+ declaredBytes Int @map("declared_bytes")
+ tokenHash String @map("token_hash") @db.VarChar(64)
+ status String @default("PENDING_UPLOAD") @db.VarChar(16)
+ sourceBytes Bytes? @map("source_bytes")
+ displayBytes Bytes? @map("display_bytes")
+ thumbnailBytes Bytes? @map("thumbnail_bytes")
+ width Int?
+ height Int?
+ actualType String? @map("actual_type") @db.VarChar(16)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @default(dbgenerated("clock_timestamp()+interval '10 minutes'")) @map("expires_at") @db.Timestamptz(6)
+ cleanupAt DateTime @default(dbgenerated("clock_timestamp()+interval '24 hours'")) @map("cleanup_at") @db.Timestamptz(6)
+ commentId String? @map("comment_id") @db.Uuid
+ position Int?
+ @@unique([id,ownerId])
+ @@unique([commentId,position])
+ @@map("comment_images")
+}
+
+model ReplyNotificationEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ commentId String @map("comment_id") @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ commentVersion Int @map("comment_version")
+ kind String @default("REPLY") @db.VarChar(12)
+ resolutionEventId String? @unique @map("resolution_event_id") @db.Uuid
+ invalidated Boolean @default(false)
+ state String @default("PENDING") @db.VarChar(12)
+ attempts Int @default(0)
+ nextAttemptAt DateTime @default(dbgenerated("clock_timestamp()")) @map("next_attempt_at") @db.Timestamptz(6)
+ lastError String? @map("last_error") @db.VarChar(32)
+ // REPLY-only uniqueness is owned by the SQL partial index.
+ @@map("reply_notification_events")
+}
+model InboxNotification {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ eventId String? @unique @map("event_id") @db.Uuid
+ recruitmentEventId String? @unique @map("recruitment_event_id") @db.Uuid
+ communityEventNotificationId String? @unique @map("community_event_notification_id") @db.Uuid
+ likeNotificationId String? @unique @map("like_notification_id") @db.Uuid
+ reviewNotificationId String? @unique @map("review_notification_id") @db.Uuid
+ recruitmentEvent RecruitmentNotificationEvent? @relation(fields:[recruitmentEventId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ ownerId String @map("owner_id") @db.Uuid
+ sequence BigInt @unique @default(autoincrement())
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ readAt DateTime? @map("read_at") @db.Timestamptz(6)
+ @@map("inbox_notifications")
+}
+
+model NotificationPreference {
+ ownerId String @id @map("owner_id") @db.Uuid
+ replyEnabled Boolean @default(true) @map("reply_enabled")
+ acceptedEnabled Boolean @default(true) @map("accepted_enabled")
+ eventEnabled Boolean @default(true) @map("event_enabled")
+ likeEnabled Boolean @default(true) @map("like_enabled")
+ recruitmentEnabled Boolean @default(true) @map("recruitment_enabled")
+ systemEnabled Boolean @default(true) @map("system_enabled")
+ quietEnabled Boolean @default(true) @map("quiet_enabled")
+ quietStart String @default("22:00") @map("quiet_start")
+ quietEnd String @default("08:00") @map("quiet_end")
+ quietTimeZone String @default("Asia/Shanghai") @map("quiet_time_zone")
+ version Int
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ owner User @relation(fields:[ownerId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@map("notification_preferences")
+}
+
+model PostLikeNotification {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ postId String @map("post_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ bucket BigInt
+ likeVersion Int @map("like_version")
+
+ @@unique([postId,actorId,bucket])
+ @@index([recipientId,postId,bucket],map:"post_like_notifications_recipient_idx")
+ @@map("post_like_notifications")
+}
+
+model PostReviewNotification {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ caseVersion Int @map("case_version")
+ kind String
+
+ @@unique([caseId,caseVersion])
+ @@map("post_review_notifications")
+}
+
+model AvatarImage {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ purpose String @db.VarChar(16)
+ declaredType String @map("declared_type") @db.VarChar(16)
+ declaredBytes Int @map("declared_bytes")
+ tokenHash String @map("token_hash") @db.VarChar(64)
+ status String @default("PENDING_UPLOAD") @db.VarChar(16)
+ sourceBytes Bytes? @map("source_bytes")
+ displayBytes Bytes? @map("display_bytes")
+ thumbnailBytes Bytes? @map("thumbnail_bytes")
+ width Int?
+ height Int?
+ actualType String? @map("actual_type") @db.VarChar(16)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @default(dbgenerated("clock_timestamp()+interval '10 minutes'")) @map("expires_at") @db.Timestamptz(6)
+ cleanupAt DateTime @default(dbgenerated("clock_timestamp()+interval '24 hours'")) @map("cleanup_at") @db.Timestamptz(6)
+ @@unique([id,ownerId])
+ @@index([ownerId,createdAt])
+ @@map("avatar_images")
+}
+
+model AnalyticsClientEvent {
+ actorId String @map("actor_id") @db.Uuid
+ eventId String @map("event_id") @db.Uuid
+ kind String @db.VarChar(16)
+ postId String? @map("post_id") @db.Uuid
+ outcome String @db.VarChar(8)
+ occurredAt DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+ @@id([actorId,eventId])
+ @@index([actorId,occurredAt])
+ @@map("analytics_client_events")
+}
+
+// Imported source candidates have no approved/public pointer in this stage.
+model CatalogImport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ snapshotSha256 String @unique @map("snapshot_sha256") @db.VarChar(64)
+ sourceUrl String @map("source_url")
+ catalogRevision BigInt @map("catalog_revision")
+ checkedAt DateTime @map("checked_at") @db.Timestamptz(6)
+ entryCount Int @map("entry_count")
+ snapshot Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@map("catalog_imports")
+}
+model CatalogEntry {
+ publishedPublicationId String? @map("published_publication_id") @db.Uuid
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ provider String @db.VarChar(16)
+ sourcePageId BigInt @map("source_page_id")
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([provider,sourcePageId])
+ @@map("catalog_entries")
+}
+model CatalogAlias {
+ alias String @id @db.VarChar(64)
+ entryId String @map("entry_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([entryId])
+ @@map("catalog_aliases")
+}
+model CatalogRevision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ entryId String @map("entry_id") @db.Uuid
+ revisionNo Int @map("revision_no")
+ importId String @map("import_id") @db.Uuid
+ sourceRevision BigInt @map("source_revision")
+ sourceUpdatedAt DateTime? @map("source_updated_at") @db.Timestamptz(6)
+ sourceUrl String @map("source_url")
+ checkedAt DateTime @map("checked_at") @db.Timestamptz(6)
+ contentSha256 String @map("content_sha256") @db.VarChar(64)
+ payload Json
+ status String @default("IMPORTED") @db.VarChar(8)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([entryId,revisionNo])
+ @@unique([entryId,importId])
+ @@map("catalog_revisions")
+}
+
+model CatalogEditSubmission {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ entryId String @map("entry_id") @db.Uuid
+ version Int
+ baseRevisionNo Int @map("base_revision_no")
+ adminId String @map("admin_id") @db.Uuid
+ payload Json
+ reason String
+ evidenceUrl String @map("evidence_url")
+ idempotencyKey String @map("idempotency_key") @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([entryId,id])
+ @@unique([entryId,version])
+ @@unique([adminId,idempotencyKey])
+ @@index([adminId,createdAt])
+ @@map("catalog_edit_submissions")
+}
+
+model CatalogEditReview {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ submissionId String @unique @map("submission_id") @db.Uuid
+ reviewerAdminId String @map("reviewer_admin_id") @db.Uuid
+ action String @db.VarChar(7)
+ reason String
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@map("catalog_edit_reviews")
+}
+
+model CatalogPublication {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ entryId String @map("entry_id") @db.Uuid
+ submissionId String @unique @map("submission_id") @db.Uuid
+ reviewId String @unique @map("review_id") @db.Uuid
+ previousPublicationId String? @map("previous_publication_id") @db.Uuid
+ adminId String @map("admin_id") @db.Uuid
+ reason String
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([entryId,id])
+ @@map("catalog_publications")
+}
+model CatalogPublicationEvent {
+ publicationId String @id @map("publication_id") @db.Uuid
+ eventType String @default("CATALOG_PUBLISHED") @map("event_type") @db.VarChar(32)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@map("catalog_publication_events")
+}
+
+model CatalogCorrection {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ entryId String @map("entry_id") @db.Uuid
+ publicationId String @map("publication_id") @db.Uuid
+ field String @db.VarChar(20)
+ proposedValue String @map("proposed_value")
+ reason String
+ evidenceUrl String @map("evidence_url")
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([ownerId,requestHash])
+ @@unique([ownerId,id])
+ @@index([ownerId,createdAt])
+ @@map("catalog_corrections")
+}
+model CatalogCorrectionCase {
+ correctionId String @id @map("correction_id") @db.Uuid
+ state String @default("SUBMITTED") @db.VarChar(16)
+ publicResult String? @map("public_result")
+ version Int @default(1)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@map("catalog_correction_cases")
+}
+model CatalogCorrectionKey {
+ ownerId String @map("owner_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ correctionId String @map("correction_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([ownerId,createdAt])
+ @@id([ownerId,key])
+ @@map("catalog_correction_keys")
+}
+
+model CatalogCorrectionDecision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ correctionId String @map("correction_id") @db.Uuid
+ adminId String @map("admin_id") @db.Uuid
+ expectedVersion Int @map("expected_version")
+ state String @db.VarChar(16)
+ publicResult String @map("public_result")
+ publicationId String? @map("publication_id") @db.Uuid
+ duplicateId String? @map("duplicate_id") @db.Uuid
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([correctionId,expectedVersion])
+ @@map("catalog_correction_decisions")
+}
+
+model CatalogCorrectionSupplement {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ correctionId String @unique @map("correction_id") @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ expectedVersion Int @map("expected_version")
+ explanation String
+ evidenceUrl String @map("evidence_url")
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@map("catalog_correction_supplements")
+}
+
+model CatalogBookmark {
+ entryId String @map("entry_id") @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ saved Boolean
+ version Int
+ sequence BigInt @unique @default(autoincrement())
+ savedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("saved_at") @db.Timestamptz(6)
+ @@id([ownerId,entryId])
+ @@index([ownerId,saved,sequence(sort: Desc)])
+ @@map("catalog_bookmarks")
+}
+model CatalogBookmarkKey {
+ ownerId String @map("owner_id") @db.Uuid
+ key String @db.VarChar(128)
+ entryId String @map("entry_id") @db.Uuid
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([ownerId,key])
+ @@index([ownerId,createdAt])
+ @@map("catalog_bookmark_keys")
+}
+
+model SearchIndexObject {
+ kind String
+ targetId String @map("target_id") @db.Uuid
+ generation Int @default(1)
+ appliedGeneration Int @default(0) @map("applied_generation")
+ priority Int @default(0) @db.SmallInt
+ attempts Int @default(0)
+ nextAttemptAt DateTime @default(dbgenerated("clock_timestamp()")) @map("next_attempt_at") @db.Timestamptz(6)
+ leaseToken String? @map("lease_token") @db.Uuid
+ leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+ pendingTaskUid BigInt? @map("pending_task_uid")
+ pendingGeneration Int? @map("pending_generation")
+ pendingPhase String? @map("pending_phase")
+ pendingSink String? @map("pending_sink") @db.VarChar(64)
+ pendingSince DateTime? @map("pending_since") @db.Timestamptz(6)
+ lastCompletedAt DateTime? @map("last_completed_at") @db.Timestamptz(6)
+ lastError String? @map("last_error") @db.VarChar(64)
+ @@id([kind,targetId])
+ @@index([priority(sort: Desc),nextAttemptAt])
+ @@map("search_index_objects")
+}
+
+// Published rules are immutable; source checks and version serialization live in SQL.
+model GameplayRuleLock {
+ gameplayId String @id @map("gameplay_id") @db.VarChar(64)
+ rulesets GameplayRuleset[]
+ @@map("gameplay_rule_locks")
+}
+
+model GameplayRuleset {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ gameplayId String @map("gameplay_id") @db.VarChar(64)
+ gameplay GameplayRuleLock @relation(fields:[gameplayId],references:[gameplayId],onDelete:Restrict)
+ version Int
+ definition Json @db.JsonB
+ evidence Json @db.JsonB
+ publishedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("published_at") @db.Timestamptz(6)
+ drafts LineupDraft[]
+ lineupRevisions LineupRevision[]
+ @@unique([gameplayId,version])
+ @@map("gameplay_rulesets")
+}
+
+model LineupDraft {
+ id String @id @db.Uuid
+ ownerId String @map("owner_id") @db.Uuid
+ owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+ rulesetId String @map("ruleset_id") @db.Uuid
+ ruleset GameplayRuleset @relation(fields: [rulesetId], references: [id], onDelete: Restrict)
+ version Int @default(1)
+ payload Json @db.JsonB
+ catalogPublications Json @map("catalog_publications") @db.JsonB
+ sourceRevisionId String? @map("source_revision_id") @db.Uuid
+ sourceRevision LineupRevision? @relation("LineupDraftSource", fields: [sourceRevisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ originalRevisionId String? @map("original_revision_id") @db.Uuid
+ originalRevision LineupRevision? @relation("LineupDraftOriginal", fields: [originalRevisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@index([ownerId, updatedAt(sort: Desc)], map: "lineup_drafts_owner_updated")
+ @@map("lineup_drafts")
+}
+
+model Lineup {
+ id String @id @db.Uuid
+ authorId String @map("author_id") @db.Uuid
+ author User @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ revisions LineupRevision[]
+ interactions LineupInteraction[]
+ @@index([authorId, id], map: "lineups_author_search")
+ @@map("lineups")
+}
+
+model LineupInteraction {
+ ownerId String @map("owner_id") @db.Uuid
+ owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+ lineupId String @map("lineup_id") @db.Uuid
+ lineup Lineup @relation(fields: [lineupId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ bookmarked Boolean @default(false)
+ bookmarkVersion Int @default(0) @map("bookmark_version")
+ helpful Boolean @default(false)
+ @@id([ownerId, lineupId])
+ @@map("lineup_interactions")
+}
+
+model LineupRevision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ lineupId String @map("lineup_id") @db.Uuid
+ lineup Lineup @relation(fields: [lineupId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ revisionNo Int @map("revision_no")
+ draftVersion Int @map("draft_version")
+ rulesetId String @map("ruleset_id") @db.Uuid
+ ruleset GameplayRuleset @relation(fields: [rulesetId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ payload Json @db.JsonB
+ catalogPublications Json @map("catalog_publications") @db.JsonB
+ sourceRevisionId String? @map("source_revision_id") @db.Uuid
+ sourceRevision LineupRevision? @relation("LineupRevisionSource", fields: [sourceRevisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ originalRevisionId String? @map("original_revision_id") @db.Uuid
+ originalRevision LineupRevision? @relation("LineupRevisionOriginal", fields: [originalRevisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ sourcedDrafts LineupDraft[] @relation("LineupDraftSource")
+ originalDrafts LineupDraft[] @relation("LineupDraftOriginal")
+ sourcedRevisions LineupRevision[] @relation("LineupRevisionSource")
+ originalRevisions LineupRevision[] @relation("LineupRevisionOriginal")
+ submittedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("submitted_at") @db.Timestamptz(6)
+ decision LineupReviewDecision?
+ @@unique([lineupId, revisionNo])
+ @@unique([lineupId, draftVersion])
+ @@map("lineup_revisions")
+}
+
+model LineupReviewDecision {
+ revisionId String @id @map("revision_id") @db.Uuid
+ revision LineupRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ adminId String @map("admin_id") @db.Uuid
+ admin AdminAccount @relation(fields: [adminId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ state String @db.VarChar(8)
+ reason String
+ decidedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("decided_at") @db.Timestamptz(6)
+ @@map("lineup_review_decisions")
+}
+
+model CommunityEvent {
+  id String @id @db.Uuid
+  draft Json
+  version Int @default(1)
+  publication Json?
+  publishedVersion Int? @map("published_version")
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancellationReason String? @map("cancellation_reason")
+
+  @@map("community_events")
+}
+
+model CommunityEventSubscription {
+  eventId String @map("event_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  reminder String?
+  eventVersion Int @map("event_version")
+  targetAt DateTime? @map("target_at") @db.Timestamptz(6)
+  version Int
+
+  @@id([eventId,userId])
+  @@map("community_event_subscriptions")
+}
+
+model CommunityEventNotification {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId String @map("event_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  eventVersion Int @map("event_version")
+  kind String
+
+  @@unique([eventId,userId,kind])
+  @@map("community_event_notifications")
+}
+
+model RecruitmentTarget {
+ code String @id
+ label String
+ recruitments Recruitment[]
+ crossplay RecruitmentCrossplay[]
+ @@map("recruitment_targets")
+}
+
+model GamePlatform {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ name String @unique
+ active Boolean @default(true)
+ servers GameServer[]
+ recruitments Recruitment[]
+ crossplay RecruitmentCrossplay[]
+ @@map("game_platforms")
+}
+
+model GameServer {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ platformId String @map("platform_id") @db.Uuid
+ platform GamePlatform @relation(fields: [platformId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ name String
+ active Boolean @default(true)
+ recruitments Recruitment[]
+ @@unique([platformId, name])
+ @@unique([platformId, id])
+ @@map("game_servers")
+}
+
+model RecruitmentCrossplay {
+ target String
+ goal RecruitmentTarget @relation(fields: [target], references: [code], onDelete: Restrict, onUpdate: NoAction)
+ platformId String @map("platform_id") @db.Uuid
+ platform GamePlatform @relation(fields: [platformId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ sourceUrl String @map("source_url")
+ verifiedAt DateTime @map("verified_at") @db.Timestamptz(6)
+ @@id([target, platformId])
+ @@map("recruitment_crossplay")
+}
+
+model Recruitment {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ authorId String @map("author_id") @db.Uuid
+ author User @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ title String
+ target String
+ goal RecruitmentTarget @relation(fields: [target], references: [code], onDelete: Restrict, onUpdate: NoAction)
+ platformId String @map("platform_id") @db.Uuid
+ platform GamePlatform @relation(fields: [platformId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ scope String
+ serverId String? @map("server_id") @db.Uuid
+ server GameServer? @relation(fields: [platformId, serverId], references: [platformId, id], onDelete: Restrict, onUpdate: NoAction)
+ totalSlots Int @map("total_slots")
+ deadlineAt DateTime @map("deadline_at") @db.Timestamptz(6)
+ startsAt DateTime? @map("starts_at") @db.Timestamptz(6)
+ requirements String
+ createdAt DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ idempotencyKey String @map("idempotency_key")
+ requestHash String @map("request_hash")
+ version Int @default(1)
+ closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
+ closeReason String? @map("close_reason")
+ expiredAt DateTime? @map("expired_at") @db.Timestamptz(6)
+ acceptedCount Int @default(0) @map("accepted_count")
+ hostIdentityGrant String? @map("host_identity_grant")
+ hostGrantVersion Int @default(0) @map("host_grant_version")
+ notificationEvents RecruitmentNotificationEvent[]
+ applications RecruitmentApplication[]
+ messages RecruitmentMessage[]
+ @@unique([authorId, idempotencyKey])
+ @@map("recruitments")
+}
+
+model RecruitmentApplication {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ recruitmentId String @map("recruitment_id") @db.Uuid
+ recruitment Recruitment @relation(fields: [recruitmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ applicantId String @map("applicant_id") @db.Uuid
+ applicant User @relation(fields: [applicantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ status String
+ note String
+ identityGrant String? @map("identity_grant")
+ version Int @default(1)
+ updatedAt DateTime @default(dbgenerated("statement_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ events ApplicationEvent[]
+ @@unique([recruitmentId, applicantId])
+ @@index([recruitmentId, status], map: "recruitment_applications_status_idx")
+ @@map("recruitment_applications")
+}
+
+model ApplicationEvent {
+ applicationId String @map("application_id") @db.Uuid
+ application RecruitmentApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ version Int
+ fromStatus String? @map("from_status")
+ toStatus String @map("to_status")
+ operatorId String @map("operator_id") @db.Uuid
+ operator User @relation(fields: [operatorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ createdAt DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ requests RecruitmentApplicationRequest[]
+ notificationEvents RecruitmentNotificationEvent[]
+ @@id([applicationId, version])
+ @@map("application_events")
+}
+
+model RecruitmentNotificationEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ recruitmentId String @map("recruitment_id") @db.Uuid
+ recruitment Recruitment @relation(fields:[recruitmentId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actorId String @map("actor_id") @db.Uuid
+ actor User @relation("RecruitmentNotificationActor",fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ recipientId String @map("recipient_id") @db.Uuid
+ recipient User @relation("RecruitmentNotificationRecipient",fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ kind String
+ sourceVersion Int @map("source_version")
+ applicationId String? @map("application_id") @db.Uuid
+ applicationEvent ApplicationEvent? @relation(fields:[applicationId,sourceVersion],references:[applicationId,version],onDelete:Restrict,onUpdate:NoAction)
+ state String @default("PENDING")
+ attempts Int @default(0)
+ nextAttemptAt DateTime @default(dbgenerated("clock_timestamp()")) @map("next_attempt_at") @db.Timestamptz(6)
+ lastError String? @map("last_error")
+ notification InboxNotification?
+ @@map("recruitment_notification_events")
+}
+
+model RecruitmentApplicationRequest {
+ operatorId String @map("operator_id") @db.Uuid
+ operator User @relation(fields: [operatorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ action String
+ requestKey String @map("request_key")
+ requestFingerprint String @map("request_fingerprint")
+ applicationId String @map("application_id") @db.Uuid
+ version Int
+ event ApplicationEvent @relation(fields: [applicationId, version], references: [applicationId, version], onDelete: Cascade, onUpdate: NoAction)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([operatorId, action, requestKey])
+ @@map("recruitment_application_requests")
+}
+
+model RecruitmentMessage {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ sequence BigInt @unique @default(autoincrement())
+ recruitmentId String @map("recruitment_id") @db.Uuid
+ recruitment Recruitment @relation(fields: [recruitmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ authorId String @map("author_id") @db.Uuid
+ author User @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ status String @default("PENDING_REVIEW")
+ body String
+ version Int @default(1)
+ requestKey String @map("request_key")
+ decisionReason String? @map("decision_reason")
+ createdAt DateTime @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([recruitmentId, authorId, requestKey])
+ @@index([recruitmentId, sequence], map:"recruitment_messages_thread_idx")
+ @@index([status, sequence], map:"recruitment_messages_review_idx")
+ @@map("recruitment_messages")
+}

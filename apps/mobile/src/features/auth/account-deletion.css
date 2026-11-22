@@ -1,0 +1,12 @@
+.deletion-page{max-width:680px}
+.deletion-explanation{padding:18px 20px;margin:20px 0 26px;background:var(--soft);border-radius:12px}
+.deletion-explanation h2,.deletion-feedback h2{font-size:18px;line-height:1.6;margin:0 0 10px}
+.deletion-explanation ul{padding-left:20px;margin:0;color:var(--muted);font-size:14px;line-height:1.9}
+.deletion-explanation li+li{margin-top:8px}
+.auth-form .deletion-consent{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.9;cursor:pointer}
+.auth-form .deletion-consent input{width:20px;min-width:20px;height:20px;margin:4px 0;accent-color:var(--active)}
+.deletion-feedback{margin:20px 0;padding:18px;background:var(--soft);border-radius:12px;font-size:14px;line-height:1.9;overflow-wrap:anywhere}
+.deletion-feedback p{margin:8px 0 16px}
+.deletion-notice{color:var(--active);font-size:14px;line-height:1.9}
+.deletion-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-top:18px}
+@media(max-width:400px){.deletion-actions>*{width:100%}}

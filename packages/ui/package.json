@@ -1,0 +1,10 @@
+{
+  "name": "@lumi/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "lumi": {
+    "status": "planned",
+    "purpose": "通用界面组件与主题"
+  }
+}

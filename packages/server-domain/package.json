@@ -1,0 +1,14 @@
+{
+  "name": "@lumi/server-domain",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "lumi": {
+    "status": "implemented",
+    "purpose": "服务端业务、权限与事务协调"
+  },
+  "exports": {
+    "./public-visibility": "./src/public-visibility.mjs",
+    "./search-config": "./src/search-config.mjs"
+  }
+}

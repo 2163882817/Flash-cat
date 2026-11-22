@@ -1,0 +1,22 @@
+{
+  "name": "@lumi/contracts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "lumi": {
+    "status": "implemented",
+    "purpose": "V1 通用、内容双状态、资料隐私、媒体上传与写请求完整性契约；完整业务契约尚未完成"
+  }
+}

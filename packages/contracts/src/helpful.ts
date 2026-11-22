@@ -1,0 +1,5 @@
+import {ContractValidationError,decodeObjectId} from './core.ts';
+const fail=():never=>{throw new ContractValidationError('helpful');};
+const obj=(v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))return fail();return v as Record<string,unknown>;};
+export function decodeHelpfulInput(v:unknown){const x=obj(v);if(Object.keys(x).some(k=>k!=='expectedVersion')||!Number.isSafeInteger(x.expectedVersion)||Number(x.expectedVersion)<0||Number(x.expectedVersion)>2147483645)return fail();return {expectedVersion:Number(x.expectedVersion)};}
+export function decodeHelpful(v:unknown){const x=obj(v);if(!['GUIDE','ANSWER'].includes(String(x.kind))||!Number.isSafeInteger(x.count)||Number(x.count)<0||!Number.isSafeInteger(x.version)||Number(x.version)<0||Number(x.version)>2147483646||typeof x.marked!=='boolean'||typeof x.canMark!=='boolean')return fail();return {targetId:decodeObjectId(x.targetId),kind:x.kind as 'GUIDE'|'ANSWER',count:Number(x.count),version:Number(x.version),marked:x.marked,canMark:x.canMark};}

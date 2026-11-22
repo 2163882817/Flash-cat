@@ -1,0 +1,19 @@
+{
+  "name": "@lumi/worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node src/main.mjs",
+    "start": "node src/main.mjs",
+    "build": "node --check src/main.mjs && node --check src/publication.mjs && node --check src/outbox.mjs && node --check src/reply-notifications.mjs && node --check src/recruitment-lifecycle.mjs && node --check src/community-event-reminders.mjs && node --check src/notification-visibility.mjs && node --check src/search-projection.mjs && node --check src/search-writer.mjs && node --check src/search-indexer.mjs && node --check src/search-monitor.mjs",
+    "typecheck": "node --check src/main.mjs && node --check src/publication.mjs && node --check src/outbox.mjs && node --check src/reply-notifications.mjs && node --check src/recruitment-lifecycle.mjs && node --check src/community-event-reminders.mjs && node --check src/notification-visibility.mjs && node --check src/search-projection.mjs && node --check src/search-writer.mjs && node --check src/search-indexer.mjs && node --check src/search-monitor.mjs"
+  },
+  "lumi": {
+    "status": "implemented",
+    "purpose": "开发环境提问发布补偿、数据库outbox消费、去重及失败重试；未接生产消息队列"
+  },
+  "dependencies": {
+    "@lumi/server-domain": "workspace:*"
+  }
+}

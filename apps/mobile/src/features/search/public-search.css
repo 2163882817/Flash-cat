@@ -1,0 +1,22 @@
+.public-search-page{padding:30px 36px;line-height:1.8;overflow-wrap:anywhere}
+.public-search-page h1{font-size:clamp(28px,4vw,38px);margin:0 0 18px}
+.public-search-page form{margin:24px 0}
+.public-search-page label{display:block;margin-bottom:8px}
+.public-search-input{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.public-search-input input,.public-search-filter-field input{flex:1;min-width:100px;max-width:100%;min-height:44px;font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);padding:8px 12px}
+.public-search-page nav{display:flex;gap:16px;flex-wrap:wrap;margin:24px 0}
+.public-search-page [aria-pressed=true]{background:var(--soft);font-weight:700}
+.public-search-results{line-height:1.8;overflow-wrap:anywhere;margin:22px 0}
+.public-search-results ul{list-style:none;margin:16px 0;padding:0}
+.public-search-results li{border-top:1px solid var(--line);padding:22px 0}
+.public-search-results h3{font-size:20px;line-height:1.6;margin:0 0 10px}
+.public-search-results p{font-size:14px;color:var(--muted)}
+.public-search-results a{color:var(--active);text-underline-offset:4px}
+.public-search-results [role=alert] .button{margin:8px 12px 8px 0}
+.catalog-discussions{border-top:1px solid var(--line);margin-top:28px;padding-top:24px}
+.catalog-discussions h2{font-size:23px;line-height:1.6}
+.public-search-page :is(a,input,button):focus-visible,.public-search-results :is(a,button):focus-visible{outline:3px solid var(--active);outline-offset:4px}
+@media(max-width:760px){.public-search-page{padding:22px 20px}.public-search-input svg{display:none}.public-search-input input,.public-search-filter-field input{flex-basis:100%}}
+
+.public-search-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px}.public-search-filter-field input{width:100%;box-sizing:border-box}.public-search-page #public-search-filter-help{font-size:14px;color:var(--muted)}
+@media(max-width:760px){.public-search-filters{grid-template-columns:minmax(0,1fr);gap:16px}}

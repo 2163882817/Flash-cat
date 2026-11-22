@@ -1,0 +1,20 @@
+.catalog-bookmark-control{border-top:1px solid var(--line);padding-top:24px;margin-top:28px;line-height:1.8}
+.catalog-bookmark-operation{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0}
+.catalog-bookmark-operation>p{flex-basis:100%;margin:0}
+.catalog-bookmark-help{font-size:14px;line-height:1.9;color:var(--muted);max-width:75ch}
+.catalog-bookmark-error{font-size:14px;line-height:1.8;overflow-wrap:anywhere;color:var(--ink)}
+.catalog-bookmarks-page{padding:30px 36px;line-height:1.8;overflow-wrap:anywhere}
+.catalog-bookmarks-page h1{font-size:clamp(28px,4vw,38px);margin:24px 0 14px}
+.catalog-bookmark-navigation{display:flex;flex-wrap:wrap;gap:14px 22px;margin:24px 0}
+.catalog-bookmark-navigation a,.catalog-bookmark-list a{color:var(--active);text-underline-offset:4px}
+.catalog-bookmark-navigation [aria-current=page]{font-weight:700}
+.catalog-bookmark-actions{display:flex;flex-wrap:wrap;gap:14px;margin:22px 0}
+.catalog-bookmark-list{list-style:none;padding:0;margin:24px 0}
+.catalog-bookmark-list>li{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,320px);gap:28px;border-top:1px solid var(--line);padding:26px 0;align-items:start}
+.catalog-bookmark-list h2{font-size:22px;line-height:1.6;margin:0 0 12px}
+.catalog-bookmark-list p{margin:8px 0}
+.catalog-bookmark-empty{padding:24px 0}
+.catalog-bookmark-empty h2{font-size:23px;margin:0 0 14px}
+.catalog-bookmarks-page :is(a,button):focus-visible,.catalog-bookmark-control :is(a,button):focus-visible{outline:3px solid var(--active);outline-offset:4px}
+.catalog-bookmarks-page ::selection{color:var(--ink);background:var(--soft)}
+@media(max-width:760px){.catalog-bookmarks-page{padding:22px 20px}.catalog-bookmark-list>li{grid-template-columns:minmax(0,1fr);gap:10px}}

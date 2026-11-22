@@ -1,0 +1,10 @@
+.catalog-corrections .catalog-review-tabs{flex-wrap:wrap}
+.catalog-corrections .catalog-facts dd{overflow-wrap:anywhere}
+.catalog-corrections .correction-preserve{white-space:pre-wrap;overflow-wrap:anywhere}
+.catalog-corrections .correction-decisions{list-style:none;padding:0;margin:0}
+.catalog-corrections .correction-decisions li+li{border-top:1px solid var(--line);padding-top:20px;margin-top:22px}
+.catalog-corrections .correction-decisions p{margin:8px 0}
+.catalog-corrections :is(select,textarea,input){font:inherit;font-size:16px;min-width:0;max-width:100%}
+.catalog-corrections :is(a,button,input,select,textarea):focus-visible{outline:3px solid var(--active);outline-offset:3px}
+.catalog-corrections :is(input,textarea){caret-color:var(--active)}
+.catalog-corrections ::selection{background:var(--soft);color:var(--ink)}

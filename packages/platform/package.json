@@ -1,0 +1,10 @@
+{
+  "name": "@lumi/platform",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "lumi": {
+    "status": "planned",
+    "purpose": "导航、媒体、分享与凭据适配"
+  }
+}

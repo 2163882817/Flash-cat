@@ -1,0 +1,87 @@
+import {afterAll,beforeAll,beforeEach,expect,it} from 'vitest';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {recordRoleGrant,createStoredSession} from '@lumi/database';
+import {createAuthDatabase} from '../src/identity/auth-database.js';
+import {createCredentialIssuer} from '../src/identity/credentials.js';
+import {EmailAuthService} from '../src/identity/email-auth.js';
+import {AdminAuthService,provisionAdmin,resetAdminPassword} from '../src/admin/admin-service.js';
+import {AdminModule} from '../src/admin/admin-module.js';
+import {createApiApplication} from '../src/application.js';
+import {AppModule} from '../src/app.module.js';
+import {hashAdminPassword} from '../src/admin/admin-crypto.js';
+import type {AdminSettings} from '../src/admin/admin-config.js';
+import type {AuthDatabase,AuthSettings} from '../src/identity/auth-types.js';
+const settings:AdminSettings={enabled:true,origin:'http://127.0.0.1:5174',namespace:'local',secureCookie:false,sessionKey:randomBytes(32),signingKey:randomBytes(32)};
+const password='only-an-isolated-test-password';
+let db:AuthDatabase,service:AdminAuthService,app:Awaited<ReturnType<typeof createApiApplication>>,clock=Date.now(),index=0;
+beforeAll(async()=>{db=await createAuthDatabase({driver:'pglite',environment:'test'});service=new AdminAuthService(db,settings,()=>new Date(clock));app=await createApiApplication(AdminModule.configure(service),undefined,'api/admin/v1');},30000);
+beforeEach(async()=>{clock=Date.now();await db.query('DELETE FROM admin_auth_rate_events',[]);});
+afterAll(async()=>{await app?.close();await db?.close();});
+async function admin(role:'SUPER_ADMIN'|'BOARD_MODERATOR'|'DATA_EDITOR'='SUPER_ADMIN'){
+  const user=randomUUID(),boardId=role==='BOARD_MODERATOR'?randomUUID():null,loginName='operator-'+(++index);await db.query('INSERT INTO users(id) VALUES($1)',[user]);await db.query('INSERT INTO profiles(user_id,nickname) VALUES($1,$2)',[user,'营地冒险家']);if(boardId)await db.query('INSERT INTO boards(id,slug,name) VALUES($1,$2,$3)',[boardId,boardId,'授权板块']);
+  const grant=await recordRoleGrant(db,{userId:user,grantedById:user,roleCode:role,scope:boardId?'BOARD':'GLOBAL',boardId,grantReason:'隔离环境测试授权'});
+  const account=await provisionAdmin(db,{userId:user,loginName,password,reason:'隔离环境管理员配置'});
+  return {...account,user,grant,boardId,body:()=>({loginName,password})};
+}
+it('必须有既有有效角色才能配置后台身份，不自动创建权限',async()=>{const user=randomUUID();await db.query('INSERT INTO users(id) VALUES($1)',[user]);await expect(provisionAdmin(db,{userId:user,loginName:'unprivileged',password,reason:'不能自动提权'})).rejects.toMatchObject({status:403});expect((await db.query('SELECT id FROM admin_accounts WHERE user_id=$1',[user])).rows).toEqual([]);});
+it('仅凭账号密码登录，重复登录合法且令牌各自独立',async()=>{const a=await admin(),first=await service.login(a.body(),'source'),second=await service.login(a.body(),'source');expect(first.identity.roles).toMatchObject([{code:'SUPER_ADMIN',scope:'GLOBAL'}]);expect(first.credential).not.toBe(second.credential);expect((await service.status(first.credential)).authenticated).toBe(true);expect((await service.status(second.credential)).authenticated).toBe(true);const page=await service.ownAudit(first.credential,undefined);expect(page.items.some(item=>item.action==='ADMIN_LOGIN'&&item.outcome==='SUCCESS')).toBe(true);for(const value of [password,first.credential])expect(JSON.stringify(page)).not.toContain(value);expect(JSON.stringify(service)).toBe('{}');});
+it('错误密码失败，不发会话，旧动态码请求体不再属于接口契约',async()=>{const a=await admin();await expect(service.login({...a.body(),password:'a wrong administrator password'},'source')).rejects.toMatchObject({status:401});await expect(service.login({...a.body(),code:'123456'},'source')).rejects.toMatchObject({status:400});expect((await db.query('SELECT id FROM admin_sessions WHERE admin_id=$1',[a.id])).rows).toEqual([]);expect((await service.login(a.body(),'source')).identity.loginName).toBe(a.loginName);});
+it('两个正确密码并发登录均可成功，保持独立会话',async()=>{const a=await admin(),results=await Promise.all([service.login(a.body(),'concurrent'),service.login(a.body(),'concurrent')]);expect(new Set(results.map(result=>result.credential)).size).toBe(2);});
+it('持久限流拒绝第六次尝试，未知管理员也不返回账号存在状态',async()=>{const a=await admin();for(let i=0;i<5;i++)await expect(service.login({...a.body(),password:'wrong but long enough password'},'budget')).rejects.toMatchObject({status:401});await expect(service.login(a.body(),'budget')).rejects.toMatchObject({status:429});await expect(service.login({loginName:'unknown-operator',password},'another')).rejects.toMatchObject({status:401});});
+it('高权限需要近期密码认证，重新认证轮换而不延长8小时时限',async()=>{const a=await admin(),first=await service.login(a.body(),'scope');expect(await service.requirePermission(first.credential,'MANAGE_ADMINS')).toMatchObject({userId:a.user});clock+=6*60*1000;await expect(service.requirePermission(first.credential,'MANAGE_ADMINS')).rejects.toMatchObject({status:403});await expect(service.reauthenticate(first.credential,{password:'a wrong administrator password'},'scope')).rejects.toMatchObject({status:401});expect((await service.status(first.credential)).authenticated).toBe(true);const next=await service.reauthenticate(first.credential,{password},'scope');expect(next.identity.expiresAt).toBe(first.identity.expiresAt);expect((await service.status(first.credential)).authenticated).toBe(false);expect(await service.requirePermission(next.credential,'MANAGE_ADMINS')).toMatchObject({userId:a.user});await expect(service.reauthenticate(first.credential,{password},'scope')).rejects.toMatchObject({status:401});});
+it('板块版主仅匹配本人板块，资料管理员不具备管理管理员权限',async()=>{const moderator=await admin('BOARD_MODERATOR'),session=await service.login(moderator.body(),'board');expect(await service.requirePermission(session.credential,'MODERATE_BOARD',moderator.boardId!)).toMatchObject({userId:moderator.user});await expect(service.requirePermission(session.credential,'MODERATE_BOARD',randomUUID())).rejects.toMatchObject({status:403});await expect(service.requirePermission(session.credential,'REVIEW_PROFILE')).rejects.toMatchObject({status:403});const editor=await admin('DATA_EDITOR'),editSession=await service.login(editor.body(),'editor');expect(await service.requirePermission(editSession.credential,'REVIEW_PROFILE')).toMatchObject({userId:editor.user});await expect(service.requirePermission(editSession.credential,'MANAGE_ADMINS')).rejects.toMatchObject({status:403});});
+it('角色撤销立即使旧会话失效，重新授予不能恢复旧会话',async()=>{const a=await admin(),session=await service.login(a.body(),'revoke');await db.query('UPDATE user_roles SET revoked_at=clock_timestamp(),revoked_by_id=$1,revoke_reason=$2,revision=revision+1 WHERE id=$3',[a.user,'撤销测试角色',a.grant.id]);expect((await service.status(session.credential)).authenticated).toBe(false);await recordRoleGrant(db,{userId:a.user,grantedById:a.user,roleCode:'SUPER_ADMIN',scope:'GLOBAL',grantReason:'重新授权'});expect((await service.status(session.credential)).authenticated).toBe(false);});
+it.each(['RESTRICTED','DELETION_PENDING','DELETED'])('%s用户不能复用后台会话',async status=>{const a=await admin(),session=await service.login(a.body(),'user-status');await db.query('UPDATE users SET status=$1 WHERE id=$2',[status,a.user]);expect((await service.status(session.credential)).authenticated).toBe(false);clock+=30000;await expect(service.login(a.body(),'user-status')).rejects.toMatchObject({status:401});});
+it('后台禁用与密码变更撤销会话，30分钟闲置及8小时绝对期限生效',async()=>{const a=await admin(),session=await service.login(a.body(),'lifetime');clock+=31*60*1000;expect((await service.status(session.credential)).authenticated).toBe(false);clock=Date.now()+8*3600*1000+1000;expect((await service.status(session.credential)).authenticated).toBe(false);clock=Date.now()+60000;const fresh=await service.login(a.body(),'lifetime');const nextPassword='a newly configured administrator password';await db.query('UPDATE admin_accounts SET password_hash=$1,credential_version=credential_version+1 WHERE id=$2',[await hashAdminPassword(nextPassword),a.id]);expect((await service.status(fresh.credential)).authenticated).toBe(false);await expect(service.login(a.body(),'lifetime')).rejects.toMatchObject({status:401});const next=await service.login({...a.body(),password:nextPassword},'lifetime');await db.query('UPDATE admin_accounts SET enabled=false WHERE id=$1',[a.id]);expect((await service.status(next.credential)).authenticated).toBe(false);});
+it('社区会话不能登录后台，后台令牌也不能登录社区，两个路由域独立',async()=>{const a=await admin(),userSettings:AuthSettings={...settings,channel:'smtp',environment:'test',origins:['http://127.0.0.1:5173'],policy:{userAgreementVersion:'v1',privacyPolicyVersion:'v1',userAgreementUrl:'/terms',privacyPolicyUrl:'/privacy'},encryptionKey:randomBytes(32),credentialKey:randomBytes(32),lookupKey:randomBytes(32),otpKey:randomBytes(32),sourceKey:randomBytes(32),csrfKey:randomBytes(32)};const userAuth=new EmailAuthService(db,{async send(){throw Error('no delivery');}},userSettings),issuer=createCredentialIssuer({namespace:'local',activeKeyId:'v1',keys:[{id:'v1',secret:userSettings.credentialKey}]});const token=issuer.issue('WEB_SESSION');await createStoredSession(db,{userId:a.user,deviceId:randomUUID(),refreshHash:token.storageHash(),lifetimeSeconds:3600});expect((await service.status(token.reveal())).authenticated).toBe(false);const session=await service.login(a.body(),'realms');expect(await userAuth.session(session.credential)).toBeNull();expect((await app.inject({method:'GET',url:'/api/v1/auth/session'})).statusCode).toBe(404);const community=await createApiApplication(AppModule.configure({channel:'disabled'}));try{expect((await community.inject({method:'GET',url:'/api/admin/v1/auth/session'})).statusCode).toBe(404);}finally{await community.close();}});
+it('HTTP登录强制独立Origin/CSRF，Cookie为HttpOnly/Strict且正文不带令牌',async()=>{const a=await admin(),config=await app.inject({method:'GET',url:'/api/admin/v1/auth/config'}),csrf=config.json().data.csrfToken;const headers={origin:settings.origin,'x-csrf-token':csrf,cookie:'lumi_admin_csrf='+csrf};expect((await app.inject({method:'POST',url:'/api/admin/v1/auth/login',headers:{...headers,origin:'http://127.0.0.1:5173'},payload:a.body()})).statusCode).toBe(403);const response=await app.inject({method:'POST',url:'/api/admin/v1/auth/login',headers,payload:a.body()});expect(response.statusCode).toBe(200);expect(response.headers['set-cookie']).toContain('Path=/api/admin/v1; HttpOnly; SameSite=Strict');expect(response.headers['cache-control']).toContain('no-store');expect(response.body).not.toContain('credential');expect((await app.inject({method:'GET',url:'/api/admin/v1/auth/audit'})).statusCode).toBe(401);});
+it('审计追加不可改删、本人隔离，其他管理员游标不能复用',async()=>{const a=await admin(),b=await admin('DATA_EDITOR'),first=await service.login(a.body(),'audit-a'),second=await service.login(b.body(),'audit-b');for(let i=0;i<22;i++)await expect(service.requirePermission(second.credential,'MODERATE_BOARD',randomUUID())).rejects.toMatchObject({status:403});const aPage=await service.ownAudit(first.credential,undefined);expect(aPage.items).toHaveLength(2);const bPage=await service.ownAudit(second.credential,undefined);expect(bPage.items).toHaveLength(20);expect((await service.ownAudit(second.credential,bPage.nextCursor)).items).toHaveLength(4);await expect(service.ownAudit(first.credential,bPage.nextCursor)).rejects.toMatchObject({status:400});const row=aPage.items[0];await expect(db.query('UPDATE admin_audit_events SET reason=$1 WHERE id=$2',['篡改',row.id])).rejects.toThrow('ADMIN_AUDIT_IMMUTABLE');await expect(db.query('DELETE FROM admin_audit_events WHERE id=$1',[row.id])).rejects.toThrow('ADMIN_AUDIT_IMMUTABLE');});
+it('审计写入异常回滚会话，不能无审计登录',async()=>{const a=await admin(),fault:AuthDatabase={...db,transaction:run=>db.transaction(tx=>run({...tx,query:async(sql,values)=>{const result=await tx.query(sql,values);if(sql.startsWith('INSERT INTO admin_audit_events'))throw Error('isolated audit failure');return result;}}))};const broken=new AdminAuthService(fault,settings,()=>new Date(clock));await expect(broken.login(a.body(),'rollback')).rejects.toThrow('isolated audit failure');expect((await db.query('SELECT id FROM admin_sessions WHERE admin_id=$1',[a.id])).rows).toEqual([]);expect((await service.login(a.body(),'rollback')).identity.loginName).toBe(a.loginName);});
+it('只读会话轮询不会无限延长闲置期限',async()=>{const a=await admin(),session=await service.login(a.body(),'heartbeat');clock+=20*60*1000;expect((await service.status(session.credential)).authenticated).toBe(true);clock+=11*60*1000;expect((await service.status(session.credential)).authenticated).toBe(false);});
+
+it('可信离线重设支持中文密码，撤销原会话并追加审计而不变更用户角色',async()=>{
+  const a=await admin(),session=await service.login(a.body(),'password-reset');
+  const nextPassword='营地管理员中文密码 测试🔒2026';
+  const beforeAccount=(await db.query('SELECT * FROM admin_accounts WHERE id=$1',[a.id])).rows[0] as {credential_version:number;password_hash:string};
+  const beforeUser=(await db.query('SELECT * FROM users WHERE id=$1',[a.user])).rows;
+  const beforeRoles=(await db.query('SELECT * FROM user_roles WHERE user_id=$1 ORDER BY id',[a.user])).rows;
+  const beforeAudit=(await db.query('SELECT * FROM admin_audit_events WHERE admin_id=$1 ORDER BY event_sequence',[a.id])).rows;
+  expect(await resetAdminPassword(db,{userId:a.user,loginName:a.loginName,password:nextPassword,reason:'隔离测试密码恢复'})).toEqual({loginName:a.loginName});
+  const afterAccount=(await db.query('SELECT * FROM admin_accounts WHERE id=$1',[a.id])).rows[0] as {credential_version:number;password_hash:string};
+  expect(afterAccount).toEqual({...beforeAccount,password_hash:expect.any(String),credential_version:beforeAccount.credential_version+1});
+  expect(afterAccount.password_hash).not.toBe(beforeAccount.password_hash);
+  expect((await db.query('SELECT * FROM users WHERE id=$1',[a.user])).rows).toEqual(beforeUser);
+  expect((await db.query('SELECT * FROM user_roles WHERE user_id=$1 ORDER BY id',[a.user])).rows).toEqual(beforeRoles);
+  const afterAudit=(await db.query('SELECT * FROM admin_audit_events WHERE admin_id=$1 ORDER BY event_sequence',[a.id])).rows;
+  expect(afterAudit.slice(0,beforeAudit.length)).toEqual(beforeAudit);
+  expect(afterAudit).toHaveLength(beforeAudit.length+1);
+  expect(afterAudit.at(-1)).toMatchObject({admin_id:a.id,actor_user_id:a.user,action:'ADMIN_PROVISIONED',outcome:'SUCCESS',reason:'可信本机重设管理员独立密码：隔离测试密码恢复'});
+  expect(JSON.stringify(afterAudit)).not.toContain(nextPassword);
+  expect((await db.query('SELECT revoked_at FROM admin_sessions WHERE admin_id=$1',[a.id])).rows).toEqual([{revoked_at:expect.anything()}]);
+  expect((await service.status(session.credential)).authenticated).toBe(false);
+  await expect(service.login(a.body(),'password-reset')).rejects.toMatchObject({status:401});
+  expect((await service.login({...a.body(),password:nextPassword},'password-reset')).identity.loginName).toBe(a.loginName);
+});
+
+it.each(['wrong-user','wrong-login','disabled-admin','restricted-user','revoked-role'] as const)('离线重设拒绝%s且不改凭据、会话和审计',async condition=>{
+  const a=await admin(),target={userId:a.user,loginName:a.loginName,password:'只用于隔离测试的新管理员密码',reason:'不应改变凭据'};
+  if(condition==='wrong-user')target.userId=randomUUID();
+  if(condition==='wrong-login')target.loginName='another-existing-name';
+  if(condition==='disabled-admin')await db.query('UPDATE admin_accounts SET enabled=false WHERE id=$1',[a.id]);
+  if(condition==='restricted-user')await db.query("UPDATE users SET status='RESTRICTED' WHERE id=$1",[a.user]);
+  if(condition==='revoked-role')await db.query('UPDATE user_roles SET revoked_at=clock_timestamp(),revoked_by_id=$1,revoke_reason=$2,revision=revision+1 WHERE id=$3',[a.user,'撤销测试角色',a.grant.id]);
+  const snapshot=async()=>({account:(await db.query('SELECT * FROM admin_accounts WHERE id=$1',[a.id])).rows,sessions:(await db.query('SELECT * FROM admin_sessions WHERE admin_id=$1 ORDER BY id',[a.id])).rows,audit:(await db.query('SELECT * FROM admin_audit_events WHERE admin_id=$1 ORDER BY event_sequence',[a.id])).rows,roles:(await db.query('SELECT * FROM user_roles WHERE user_id=$1 ORDER BY id',[a.user])).rows});
+  const before=await snapshot();
+  await expect(resetAdminPassword(db,target)).rejects.toMatchObject({status:403});
+  expect(await snapshot()).toEqual(before);
+});
+
+it('重设密码审计失败整体回滚，包括原密码与会话撤销触发器',async()=>{
+  const a=await admin(),session=await service.login(a.body(),'reset-rollback');
+  const snapshot=async()=>({account:(await db.query('SELECT * FROM admin_accounts WHERE id=$1',[a.id])).rows,sessions:(await db.query('SELECT * FROM admin_sessions WHERE admin_id=$1 ORDER BY id',[a.id])).rows,audit:(await db.query('SELECT * FROM admin_audit_events WHERE admin_id=$1 ORDER BY event_sequence',[a.id])).rows});
+  const before=await snapshot(),fault:AuthDatabase={...db,transaction:run=>db.transaction(tx=>run({...tx,query:async(sql,values)=>{const result=await tx.query(sql,values);if(sql.startsWith('INSERT INTO admin_audit_events'))throw Error('isolated reset audit failure');return result;}}))};
+  await expect(resetAdminPassword(fault,{userId:a.user,loginName:a.loginName,password:'审计失败不能生效的管理员密码',reason:'回滚测试'})).rejects.toThrow('isolated reset audit failure');
+  expect(await snapshot()).toEqual(before);
+  expect((await service.status(session.credential)).authenticated).toBe(true);
+  expect((await service.login(a.body(),'reset-rollback')).identity.loginName).toBe(a.loginName);
+});

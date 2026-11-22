@@ -1,0 +1,7 @@
+import {decodeReportReceipt,decodeReportPage,decodeBlockStatus} from '@lumi/contracts';
+import type {decodePostReportInput} from '@lumi/contracts';
+import {authenticatedWrite,AuthError,withAuthLock} from '../auth/auth-client';
+export class ReportError extends Error{constructor(readonly status:number){super(status===401?'登录已失效，请重新登录后继续。':status===412?'登录账号已变化，请重新登录原账号后继续。':status===404?'这条提问已不可用，请刷新核对当前状态。':status===409?'你可能已提交这条举报，请先查看“我的举报”核对；原说明仍保留。':status===400?'请检查举报信息；不能拉黑自己。':status===429?'提交较频繁，请稍后再试，原说明仍保留。':'请求暂未完成，原说明仍保留，请重试或先核对我的举报。');}}
+export async function submitPostReport(input:ReturnType<typeof decodePostReportInput>,key:string,owner:string){try{return decodeReportReceipt(await authenticatedWrite('POST','reports',input,key,owner));}catch(e){throw new ReportError(e instanceof AuthError?e.status:0);}}
+export async function readReportReceipts(owner:string,cursor?:string){return withAuthLock(async()=>{try{const response=await fetch('/api/v1/me/reports'+(cursor?'?cursor='+encodeURIComponent(cursor):''),{credentials:'include',cache:'no-store',headers:{'X-Expected-Account':owner}});if(!response.ok)throw new ReportError(response.status);return decodeReportPage((await response.json()).data);}catch(e){throw e instanceof ReportError?e:new ReportError(0);}});}
+export async function blockPostAuthor(id:string,owner:string){try{return decodeBlockStatus(await authenticatedWrite('POST','posts/'+encodeURIComponent(id)+'/block-author',{},undefined,owner));}catch(e){throw new ReportError(e instanceof AuthError?e.status:0);}}

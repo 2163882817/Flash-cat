@@ -1,0 +1,7 @@
+import {ContractValidationError,decodeObjectId} from './core.ts';
+const fail=():never=>{throw new ContractValidationError('resolution');};
+const obj=(v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))return fail();return v as Record<string,unknown>;};
+const version=(v:unknown)=>{if(!Number.isSafeInteger(v)||Number(v)<0||Number(v)>2147483645)return fail();return Number(v);};
+export function decodeResolutionInput(v:unknown){const x=obj(v);if(Object.keys(x).some(k=>!['expectedVersion','action','commentId'].includes(k))||!['ACCEPT','CLEAR','RESOLVE'].includes(String(x.action)))return fail();if((x.action==='ACCEPT')!==(x.commentId!==undefined))return fail();return {expectedVersion:version(x.expectedVersion),action:x.action as 'ACCEPT'|'CLEAR'|'RESOLVE',...(x.commentId===undefined?{}:{commentId:decodeObjectId(x.commentId)})};}
+export interface QuestionResolution {postId:string;version:number;resolved:boolean;acceptedCommentId:string|null;canManage?:boolean}
+export function decodeQuestionResolution(v:unknown):QuestionResolution {const x=obj(v);if(typeof x.resolved!=='boolean'||x.canManage!==undefined&&typeof x.canManage!=='boolean')return fail();const id=x.acceptedCommentId===null?null:decodeObjectId(x.acceptedCommentId);if(id&&!x.resolved)return fail();return {postId:decodeObjectId(x.postId),version:(()=>{if(!Number.isSafeInteger(x.version)||Number(x.version)<0||Number(x.version)>2147483646)return fail();return Number(x.version);})(),resolved:x.resolved,acceptedCommentId:id,...(x.canManage===undefined?{}:{canManage:x.canManage as boolean})};}

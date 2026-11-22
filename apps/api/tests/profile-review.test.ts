@@ -1,0 +1,254 @@
+import {afterAll,beforeAll,expect,it} from 'vitest';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {createStoredSession,recordRoleGrant} from '@lumi/database';
+import {createAuthDatabase} from '../src/identity/auth-database.js';
+import {createCredentialIssuer} from '../src/identity/credentials.js';
+import {EmailAuthService} from '../src/identity/email-auth.js';
+import {ProfileService,flagMisleadingNickname} from '../src/profile/profile.service.js';
+import {AppModule} from '../src/app.module.js';
+import {AdminAuthService,provisionAdmin} from '../src/admin/admin-service.js';
+import {AdminProfileReviewService} from '../src/admin/admin-profile-review.js';
+import {AdminModule} from '../src/admin/admin-module.js';
+import {createApiApplication} from '../src/application.js';
+import type {AdminSettings} from '../src/admin/admin-config.js';
+import type {AuthDatabase,AuthSettings} from '../src/identity/auth-types.js';
+const authSettings:AuthSettings={channel:'smtp',namespace:'local',environment:'test',secureCookie:false,origins:['http://127.0.0.1:5173'],policy:{userAgreementVersion:'v1',privacyPolicyVersion:'v1',userAgreementUrl:'/terms',privacyPolicyUrl:'/privacy'},encryptionKey:randomBytes(32),lookupKey:randomBytes(32),credentialKey:randomBytes(32),otpKey:randomBytes(32),sourceKey:randomBytes(32),csrfKey:randomBytes(32)};
+const adminSettings:AdminSettings={enabled:true,origin:'http://127.0.0.1:5174',namespace:'local',secureCookie:false,sessionKey:randomBytes(32),signingKey:randomBytes(32)};
+const adminPassword='IsolatedReview#2026pass';
+const issuer=createCredentialIssuer({namespace:'local',activeKeyId:'v1',keys:[{id:'v1',secret:authSettings.credentialKey}]});
+let db:AuthDatabase,auth:EmailAuthService,app:Awaited<ReturnType<typeof createApiApplication>>,adminApp:Awaited<ReturnType<typeof createApiApplication>>,communityCsrf:string,adminCsrf:string,closeCount=0;
+beforeAll(async()=>{
+  const inner=await createAuthDatabase({driver:'pglite',environment:'test'});
+  db={...inner,close:async()=>{closeCount++;await inner.close();}};
+  auth=new EmailAuthService(db,{async send(){throw Error('unexpected mail');}},authSettings);
+  app=await createApiApplication(AppModule.configure({channel:'smtp',environment:'test'},auth,new ProfileService(db,auth)));
+  communityCsrf=(await app.inject({method:'GET',url:'/api/v1/auth/config'})).json().data.csrfToken;
+  const adminService=new AdminAuthService(db,adminSettings);
+  adminApp=await createApiApplication(AdminModule.configure(adminService,new AdminProfileReviewService(db,adminService)),undefined,'api/admin/v1');
+  adminCsrf=(await adminApp.inject({method:'GET',url:'/api/admin/v1/auth/config'})).json().data.csrfToken;
+},30000);
+afterAll(async()=>{await adminApp?.close();await app?.close();expect(closeCount).toBe(1);});
+async function account(nickname='营地冒险家',lifetimeSeconds=3600){
+  const id=randomUUID();
+  await db.query('INSERT INTO users(id) VALUES($1)',[id]);
+  await db.query('INSERT INTO profiles(user_id,nickname) VALUES($1,$2)',[id,nickname]);
+  const credential=issuer.issue('WEB_SESSION');
+  const session=await createStoredSession(db,{userId:id,deviceId:randomUUID(),refreshHash:credential.storageHash(),lifetimeSeconds});
+  return {id,raw:credential.reveal(),cookie:`lumi_session=${credential.reveal()}`,session};
+}
+type Actor=Awaited<ReturnType<typeof account>>;
+const put=(a:Actor,payload:unknown,override:Partial<{origin:string;csrf:string;cookie:string}>={})=>app.inject({method:'PUT',url:'/api/v1/me/profile',headers:{origin:override.origin??authSettings.origins[0],'x-csrf-token':override.csrf??communityCsrf,cookie:(override.cookie??a.cookie)+'; lumi_csrf='+(override.csrf??communityCsrf)},payload:payload as Record<string,unknown>|undefined});
+const getOwn=(a:Actor)=>app.inject({method:'GET',url:'/api/v1/me/profile',headers:{cookie:a.cookie}});
+const getReviewStatus=(a:Actor)=>app.inject({method:'GET',url:'/api/v1/me/profile/review',headers:{cookie:a.cookie}});
+const getPublic=(userId:string)=>app.inject({method:'GET',url:'/api/v1/users/'+userId});
+const pendingIdOf=async(userId:string)=>((await db.query("SELECT id FROM profile_revisions WHERE user_id=$1 AND status='PENDING_REVIEW'",[userId])).rows[0] as {id:string}).id;
+const profileRevision=async(userId:string)=>((await db.query('SELECT revision FROM profiles WHERE user_id=$1',[userId])).rows[0] as {revision:number}).revision;
+let adminIndex=0;
+async function loginAdmin(loginName:string){
+  const response=await adminApp.inject({method:'POST',url:'/api/admin/v1/auth/login',headers:{origin:adminSettings.origin,'x-csrf-token':adminCsrf,cookie:'lumi_admin_csrf='+adminCsrf},payload:{loginName,password:adminPassword}});
+  expect(response.statusCode).toBe(200);
+  const setCookie=response.headers['set-cookie'];
+  const cookies=Array.isArray(setCookie)?setCookie as unknown as string[]:[setCookie as unknown as string];
+  return cookies.find(value=>value.startsWith('lumi_admin_session='))!.split(';')[0];
+}
+const adminHeaders=(session:string)=>({origin:adminSettings.origin,'x-csrf-token':adminCsrf,cookie:session+'; lumi_admin_csrf='+adminCsrf});
+const adminList=(session:string,suffix='')=>adminApp.inject({method:'GET',url:'/api/admin/v1/profile-reviews'+suffix,headers:{cookie:session}});
+const adminDecide=(session:string,id:string,action:'approve'|'reject',payload:unknown={})=>adminApp.inject({method:'POST',url:'/api/admin/v1/profile-reviews/'+id+'/'+action,headers:adminHeaders(session),payload:payload as Record<string,unknown>|undefined});
+async function reviewer(role:'DATA_EDITOR'|'BOARD_MODERATOR'='DATA_EDITOR'){
+  const user=randomUUID(),loginName='reviewer-'+(++adminIndex),boardId=role==='BOARD_MODERATOR'?randomUUID():null;
+  await db.query('INSERT INTO users(id) VALUES($1)',[user]);
+  await db.query('INSERT INTO profiles(user_id,nickname) VALUES($1,$2)',[user,'营地冒险家']);
+  if(boardId)await db.query('INSERT INTO boards(id,slug,name) VALUES($1,$2,$3)',[boardId,'board-'+boardId.slice(0,8),'隔离板块']);
+  await recordRoleGrant(db,{userId:user,grantedById:user,roleCode:role,scope:boardId?'BOARD':'GLOBAL',boardId,grantReason:'隔离环境测试授权'});
+  const provisioned=await provisionAdmin(db,{userId:user,loginName,password:adminPassword,reason:'隔离环境管理员配置'});
+  return {...provisioned,user,session:await loginAdmin(loginName)};
+}
+const reviewActions=async(adminId:string,action:string)=>(await db.query(`SELECT action FROM admin_audit_events WHERE admin_id=$1 AND action=$2`,[adminId,action])).rows.length;
+it('易误导昵称标记函数覆盖中英文关键表述',()=>{
+  for(const value of ['官方小助手','客服中心','营地管理员','认证玩家','OfficialAccount','ADMIN-01','customer service'])expect(flagMisleadingNickname(value)).toBe(true);
+  for(const value of ['营地冒险家','水母贝贝玩家','LumiFan_01'])expect(flagMisleadingNickname(value)).toBe(false);
+});
+it('未登录与缺少Origin/CSRF的提交被拒绝且不产生待审',async()=>{
+  const a=await account(),headers={origin:authSettings.origins[0],'x-csrf-token':communityCsrf,cookie:'lumi_csrf='+communityCsrf};
+  expect((await app.inject({method:'PUT',url:'/api/v1/me/profile',payload:{nickname:'新昵称',bio:''}})).statusCode).toBe(403);
+  expect((await app.inject({method:'PUT',url:'/api/v1/me/profile',headers,payload:{nickname:'新昵称',bio:''}})).statusCode).toBe(401);
+  expect((await app.inject({method:'PUT',url:'/api/v1/me/profile',headers:{...headers,origin:'https://evil.example'},payload:{nickname:'新昵称',bio:''}})).statusCode).toBe(403);
+  expect((await db.query('SELECT id FROM profile_revisions WHERE user_id=$1',[a.id])).rows).toEqual([]);
+});
+it('请求体白名单与字段校验失败返回400',async()=>{
+  const a=await account();
+  for(const payload of [{nickname:'新昵称'},{nickname:'新昵称',bio:'',extra:1},{nickname:'新昵称',bio:'',avatarMediaId:'https://example.com/a.png'},{nickname:'一',bio:''},{nickname:'新昵称',bio:'x'.repeat(201)},{nickname:'正常昵称',bio:'a\u0000b'},{nickname:'名字\n换行',bio:''},null] as unknown[])expect((await put(a,payload)).statusCode).toBe(400);
+});
+it('提交成功：本人可见待审，公开主页与匿名读取仍显示旧资料',async()=>{
+  const a=await account(),response=await put(a,{nickname:'审核中的昵称',bio:'审核中的简介'});
+  expect(response.statusCode).toBe(200);
+  const data=response.json().data;
+  expect(data.publishedProfile.nickname).toBe('营地冒险家');
+  expect(data.pendingProfile).toMatchObject({nickname:'审核中的昵称',bio:'审核中的简介'});
+  expect(Object.keys(data.pendingProfile).sort()).toEqual(['avatarMediaId','bio','interestIds','nickname']);
+  expect((await getOwn(a)).json().data.pendingProfile.nickname).toBe('审核中的昵称');
+  const status=(await getReviewStatus(a)).json().data;
+  expect(status.pending.nickname).toBe('审核中的昵称');
+  expect(status.rejected).toBeNull();
+  const anonymous=await getPublic(a.id);
+  expect(anonymous.json().data.nickname).toBe('营地冒险家');
+  expect(anonymous.body).not.toContain('审核中的昵称');
+});
+it('相同待审内容幂等返回；与公开相同且有待审视为撤回；无待审则400',async()=>{
+  const a=await account();
+  await put(a,{nickname:'幂等昵称',bio:'幂等简介'});
+  expect((await put(a,{nickname:'幂等昵称',bio:'幂等简介'})).json().data.pendingProfile.nickname).toBe('幂等昵称');
+  expect((await db.query('SELECT id FROM profile_revisions WHERE user_id=$1',[a.id])).rows).toHaveLength(1);
+  const withdrawn=await put(a,{nickname:'营地冒险家',bio:''});
+  expect(withdrawn.statusCode).toBe(200);
+  expect(withdrawn.json().data.pendingProfile).toBeNull();
+  expect((await db.query('SELECT status FROM profile_revisions WHERE user_id=$1',[a.id])).rows[0]).toEqual({status:'WITHDRAWN'});
+  expect((await getReviewStatus(a)).json().data).toEqual({pending:null,rejected:null});
+  expect((await put(a,{nickname:'营地冒险家',bio:''})).statusCode).toBe(400);
+});
+it('误导昵称写入标记，旧未公开值继续保留展示但被新待审取代',async()=>{
+  const a=await account();
+  await db.query('UPDATE profiles SET nickname=$1,bio=$2 WHERE user_id=$3',['旧私密昵称','旧私密简介',a.id]);
+  const legacy=(await getOwn(a)).json().data;
+  expect(legacy.pendingProfile).toMatchObject({nickname:'旧私密昵称'});
+  await put(a,{nickname:'官方认证客服',bio:'新简介'});
+  const status=(await getReviewStatus(a)).json().data;
+  expect(status.pending.nickname).toBe('官方认证客服');
+  expect((await db.query('SELECT misleading FROM profile_revisions WHERE user_id=$1',[a.id])).rows[0]).toEqual({misleading:true});
+  expect((await getPublic(a.id)).json().data.nickname).toBe('营地冒险家');
+});
+it('事务内重验凭据：初次验证后撤销的会话不能提交',async()=>{
+  const a=await account(),fault:AuthDatabase={...db,transaction:run=>db.transaction(async tx=>{await tx.query('UPDATE sessions SET revoked_at=clock_timestamp() WHERE id=$1',[a.session.id]);return run(tx);})};
+  const service=new ProfileService(fault,auth);
+  await expect(service.updateOwn(a.cookie,{nickname:'新昵称',bio:''})).rejects.toMatchObject({status:401});
+  expect((await db.query('SELECT id FROM profile_revisions WHERE user_id=$1',[a.id])).rows).toEqual([]);
+});
+it('后台审核需要登录与全局审核角色，板块版主被拒绝且游标受签名保护',async()=>{
+  const a=await account();
+  await put(a,{nickname:'需要审核的昵称',bio:''});
+  const pendingId=await pendingIdOf(a.id);
+  expect((await adminApp.inject({method:'GET',url:'/api/admin/v1/profile-reviews'})).statusCode).toBe(401);
+  const moderator=await reviewer('BOARD_MODERATOR');
+  expect((await adminList(moderator.session)).statusCode).toBe(403);
+  expect((await adminDecide(moderator.session,pendingId,'approve')).statusCode).toBe(403);
+  const editor=await reviewer();
+  const list=await adminList(editor.session);
+  expect(list.statusCode).toBe(200);
+  const item=list.json().data.items.find((row:{id:string})=>row.id===pendingId);
+  expect(item).toMatchObject({misleading:false});
+  expect(item.submitted.nickname).toBe('需要审核的昵称');
+  expect(item.currentPublic.nickname).toBe('营地冒险家');
+  expect((await adminList(editor.session,'?cursor='+encodeURIComponent(randomUUID()+'.'+'0'.repeat(64)))).statusCode).toBe(400);
+  expect((await adminList(editor.session,'?cursor='+encodeURIComponent('bad'))).statusCode).toBe(400);
+});
+it('批准立即更新公开主页、清空待审并写入审计；重复批准返回409',async()=>{
+  const a=await account();
+  await put(a,{nickname:'批准后的公开昵称',bio:'批准后的公开简介'});
+  const editor=await reviewer(),pendingId=await pendingIdOf(a.id),before=await profileRevision(a.id);
+  const approve=await adminDecide(editor.session,pendingId,'approve');
+  expect(approve.statusCode).toBe(200);
+  expect(approve.json().data).toEqual({decided:'APPROVED'});
+  expect((await getPublic(a.id)).json().data).toMatchObject({nickname:'批准后的公开昵称',bio:'批准后的公开简介'});
+  expect((await getOwn(a)).json().data.pendingProfile).toBeNull();
+  expect(await profileRevision(a.id)).toBe(before+1);
+  expect(await reviewActions(editor.id,'PROFILE_REVIEW_APPROVED')).toBe(1);
+  const audit=(await db.query('SELECT reason,before_summary,after_summary FROM admin_audit_events WHERE admin_id=$1 AND action=$2',[editor.id,'PROFILE_REVIEW_APPROVED'])).rows[0] as {reason:string;before_summary:unknown;after_summary:unknown};
+  expect(audit.reason).toContain(pendingId);
+  expect(audit.before_summary).toMatchObject({pendingReview:true,publicProfileChanged:false});
+  expect(audit.after_summary).toMatchObject({pendingReview:false,publicProfileChanged:true});
+  const auditPage=await adminApp.inject({method:'GET',url:'/api/admin/v1/auth/audit',headers:{cookie:editor.session}});
+  expect(auditPage.statusCode).toBe(200);
+  const visibleAudit=auditPage.json().data.items.find((entry:{action:string})=>entry.action==='PROFILE_REVIEW_APPROVED');
+  expect(visibleAudit.reason).toContain(pendingId);
+  expect(visibleAudit.beforeSummary).toMatchObject({pendingReview:true,publicProfileChanged:false});
+  expect(visibleAudit.afterSummary).toMatchObject({pendingReview:false,publicProfileChanged:true});
+  expect((await adminDecide(editor.session,pendingId,'approve')).statusCode).toBe(409);
+});
+it('玩家替换待审内容后，旧审核界面不能批准或驳回未展示的新版本',async()=>{
+  const a=await account(),editor=await reviewer();
+  expect((await put(a,{nickname:'原待审昵称',bio:'原待审简介'})).statusCode).toBe(200);
+  const oldId=await pendingIdOf(a.id);
+  expect((await put(a,{nickname:'替换后昵称',bio:'替换后简介'})).statusCode).toBe(200);
+  const newId=await pendingIdOf(a.id);
+  expect(newId).not.toBe(oldId);
+  expect((await adminDecide(editor.session,oldId,'approve')).statusCode).toBe(409);
+  expect((await adminDecide(editor.session,oldId,'reject',{reason:'旧界面理由'})).statusCode).toBe(409);
+  expect((await getPublic(a.id)).json().data.nickname).toBe('营地冒险家');
+  expect((await getReviewStatus(a)).json().data.pending).toMatchObject({nickname:'替换后昵称',bio:'替换后简介'});
+  expect((await adminDecide(editor.session,newId,'approve')).statusCode).toBe(200);
+  expect((await getPublic(a.id)).json().data).toMatchObject({nickname:'替换后昵称',bio:'替换后简介'});
+  expect(await reviewActions(editor.id,'PROFILE_REVIEW_APPROVED')).toBe(1);
+});
+it('审核审计写入失败时决定和公开资料一起回滚',async()=>{
+  const a=await account(),editor=await reviewer();
+  await put(a,{nickname:'审计失败昵称',bio:'审核简介'});
+  const pendingId=await pendingIdOf(a.id),before=(await getPublic(a.id)).json().data;
+  const fault:AuthDatabase={...db,transaction:run=>db.transaction(tx=>run({...tx,query:async(sql,params)=>{
+    if(sql.startsWith('INSERT INTO admin_audit_events')&&params?.[2]==='PROFILE_REVIEW_APPROVED')throw Error('injected audit failure');
+    return tx.query(sql,params);
+  }}))};
+  const service=new AdminProfileReviewService(fault,new AdminAuthService(fault,adminSettings));
+  await expect(service.decide(editor.session,pendingId,'approve',{})).rejects.toThrow('injected audit failure');
+  expect((await getPublic(a.id)).json().data).toEqual(before);
+  expect((await getReviewStatus(a)).json().data.pending.nickname).toBe('审计失败昵称');
+  expect(await reviewActions(editor.id,'PROFILE_REVIEW_APPROVED')).toBe(0);
+});
+it('审核事务开始时会话已撤销，拒绝决定并保留待审与公开资料',async()=>{
+  const a=await account(),editor=await reviewer();
+  await put(a,{nickname:'撤销会话昵称',bio:''});
+  const pendingId=await pendingIdOf(a.id),before=(await getPublic(a.id)).json().data;
+  let transactionCount=0;
+  const fault:AuthDatabase={...db,transaction:run=>db.transaction(async tx=>{
+    if(++transactionCount===3)await tx.query('UPDATE admin_sessions SET revoked_at=greatest(clock_timestamp(),created_at) WHERE admin_id=$1 AND revoked_at IS NULL',[editor.id]);
+    return run(tx);
+  })};
+  const service=new AdminProfileReviewService(fault,new AdminAuthService(fault,adminSettings));
+  await expect(service.decide(editor.session,pendingId,'approve',{})).rejects.toMatchObject({status:401});
+  expect(transactionCount).toBe(3);
+  expect((await getPublic(a.id)).json().data).toEqual(before);
+  expect((await getReviewStatus(a)).json().data.pending.nickname).toBe('撤销会话昵称');
+  expect(await reviewActions(editor.id,'PROFILE_REVIEW_APPROVED')).toBe(0);
+});
+it('驳回必填理由且玩家可读到原因；公开版本不变',async()=>{
+  const a=await account(),editor=await reviewer();
+  await put(a,{nickname:'将被驳回的昵称',bio:''});
+  const pendingId=await pendingIdOf(a.id),publicBefore=(await getPublic(a.id)).json().data.nickname;
+  for(const payload of [null,{},{reason:''},{reason:'   '},{reason:'x'.repeat(501)}] as unknown[])expect((await adminDecide(editor.session,pendingId,'reject',payload)).statusCode).toBe(400);
+  const reject=await adminDecide(editor.session,pendingId,'reject',{reason:'昵称容易让人误解为官方人员'});
+  expect(reject.statusCode).toBe(200);
+  expect((await getPublic(a.id)).json().data.nickname).toBe(publicBefore);
+  const status=(await getReviewStatus(a)).json().data;
+  expect(status.pending).toBeNull();
+  expect(status.rejected).toMatchObject({reason:'昵称容易让人误解为官方人员'});
+  expect(status.rejected.fields.nickname).toBe('将被驳回的昵称');
+  expect(await reviewActions(editor.id,'PROFILE_REVIEW_REJECTED')).toBe(1);
+  const audit=(await db.query('SELECT reason,before_summary,after_summary FROM admin_audit_events WHERE admin_id=$1 AND action=$2',[editor.id,'PROFILE_REVIEW_REJECTED'])).rows[0] as {reason:string;before_summary:unknown;after_summary:unknown};
+  expect(audit.reason).toContain(pendingId);
+  expect(audit.before_summary).toMatchObject({pendingReview:true,publicProfileChanged:false});
+  expect(audit.after_summary).toMatchObject({pendingReview:false,publicProfileChanged:false});
+});
+it('500个emoji驳回理由完整保存并由本人读取，审计预览仍可解码',async()=>{
+  const a=await account(),editor=await reviewer(),reason='😀'.repeat(500);
+  await put(a,{nickname:'表情边界昵称',bio:''});
+  const pendingId=await pendingIdOf(a.id);
+  expect((await adminDecide(editor.session,pendingId,'reject',{reason})).statusCode).toBe(200);
+  const status=(await getReviewStatus(a)).json().data;
+  expect(status.rejected.reason).toBe(reason);
+  const auditPage=await adminApp.inject({method:'GET',url:'/api/admin/v1/auth/audit',headers:{cookie:editor.session}});
+  expect(auditPage.statusCode).toBe(200);
+  const event=auditPage.json().data.items.find((entry:{action:string})=>entry.action==='PROFILE_REVIEW_REJECTED');
+  expect(event.reason).toContain(pendingId);
+  expect(event.reason).toContain('😀'.repeat(200));
+  expect(event.reason).not.toContain('😀'.repeat(201));
+  expect(event.reason.length).toBeLessThanOrEqual(500);
+});
+it('受限账号不能批准但可驳回；决定后列表不再出现该条',async()=>{
+  const a=await account(),editor=await reviewer();
+  await put(a,{nickname:'受限待审昵称',bio:''});
+  const pendingId=await pendingIdOf(a.id);
+  await db.query("UPDATE users SET status='RESTRICTED' WHERE id=$1",[a.id]);
+  expect((await adminDecide(editor.session,pendingId,'approve')).statusCode).toBe(404);
+  expect((await adminDecide(editor.session,pendingId,'reject',{reason:'账号受限，清理队列'})).statusCode).toBe(200);
+  const list=(await adminList(editor.session)).json().data;
+  expect(list.items.some((row:{id:string})=>row.id===pendingId)).toBe(false);
+});

@@ -1,0 +1,10 @@
+{
+  "name": "@lumi/config",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "lumi": {
+    "status": "planned",
+    "purpose": "共享工程配置"
+  }
+}

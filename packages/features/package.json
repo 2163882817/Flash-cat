@@ -1,0 +1,10 @@
+{
+  "name": "@lumi/features",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "lumi": {
+    "status": "planned",
+    "purpose": "客户端业务模块"
+  }
+}

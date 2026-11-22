@@ -1,0 +1,25 @@
+{
+  "name": "@lumi/api-client",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lumi/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "lumi": {
+    "status": "implemented",
+    "purpose": "HTTP 请求基础适配器；业务 SDK 与 OpenAPI 生成尚未实现"
+  }
+}

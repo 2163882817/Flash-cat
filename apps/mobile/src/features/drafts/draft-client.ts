@@ -1,0 +1,9 @@
+import {decodeCloudPostDraft,decodeCloudPostDraftPage,decodeObjectId,formatIfMatch} from '@lumi/contracts';
+import type {PostDraftPayload} from '@lumi/contracts';
+import {authenticatedWrite,AuthError,withAuthLock} from '../auth/auth-client';
+export class DraftError extends Error{constructor(readonly status:number){super(status===401||status===412?'登录状态已变化，请重新登录原账号；本机草稿仍保留。':status===409?'另一台设备已修改此草稿，本机内容仍保留，请核对两个版本。':status===404?'云草稿已到期、删除或提交，本机内容仍保留。':status===422?'部分配图已过期或不可引用，请核对配图后重试；文字仍保留。':status===429?'云草稿或上传记录已达上限，请先整理旧草稿。':'云端同步暂未完成，内容保留在当前设备，可稍后重试。');}}
+async function read<T>(path:string,owner:string,decode:(v:unknown)=>T){return withAuthLock(async()=>{try{const r=await fetch('/api/v1/me/drafts'+path,{cache:'no-store',credentials:'include',headers:{'X-Expected-Account':owner}});if(!r.ok)throw new DraftError(r.status);return decode((await r.json()).data);}catch(e){throw e instanceof DraftError?e:new DraftError(0);}});}
+export const readCloudDraft=(id:string,owner:string)=>read('/'+encodeURIComponent(decodeObjectId(id)),owner,decodeCloudPostDraft);
+export const readCloudDrafts=(owner:string,cursor?:string)=>read(cursor?'?cursor='+encodeURIComponent(cursor):'',owner,decodeCloudPostDraftPage);
+export async function saveCloudDraft(id:string,base:number,payload:PostDraftPayload,operationId:string,owner:string){try{return decodeCloudPostDraft(await authenticatedWrite('PUT','me/drafts/'+encodeURIComponent(id),{operationId,payload},undefined,owner,base?formatIfMatch(base):undefined,base?undefined:{ifNoneMatch:'*'}));}catch(e){throw new DraftError(e instanceof AuthError?e.status:0);}}
+export async function deleteCloudDraft(id:string,revision:number,owner:string){try{await authenticatedWrite('DELETE','me/drafts/'+encodeURIComponent(id),{},undefined,owner,formatIfMatch(revision));}catch(e){throw new DraftError(e instanceof AuthError?e.status:0);}}

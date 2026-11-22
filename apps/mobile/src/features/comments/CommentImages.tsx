@@ -1,0 +1,7 @@
+import {useEffect,useState} from 'react';
+export function CommentImage({path,owner,alt}:{path:string;owner?:string;alt:string}){
+ const [url,setUrl]=useState(''),[failed,setFailed]=useState(false);
+ useEffect(()=>{let active=true,blobUrl='',request:AbortController|undefined;async function load(){request?.abort();const controller=new AbortController();request=controller;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl='';}setUrl('');setFailed(false);try{const r=await fetch('/api/v1/'+path,{credentials:owner?'include':'omit',cache:'no-store',headers:owner?{'X-Expected-Account':owner}:{},signal:controller.signal});if(!r.ok||r.headers.get('content-type')?.split(';')[0]!=='image/webp')throw Error();const blob=await r.blob();if(active&&!controller.signal.aborted){blobUrl=URL.createObjectURL(blob);setUrl(blobUrl);}}catch{if(active&&!controller.signal.aborted)setFailed(true);}}void load();const focus=()=>{if(document.visibilityState==='visible')void load();};window.addEventListener('focus',focus);return()=>{active=false;request?.abort();if(blobUrl)URL.revokeObjectURL(blobUrl);window.removeEventListener('focus',focus);};},[path,owner]);
+ return failed?<p role="status">配图暂不可读取，请刷新核对。</p>:url?<img className="comment-image" src={url} alt={alt}/>:<p role="status">正在读取配图…</p>;
+}
+export function CommentImages({id,count,owner}:{id:string;count:number;owner?:string}){return count?<div className="comment-images">{Array.from({length:count},(_,i)=><CommentImage key={i} path={(owner?'me/':'')+'comments/'+id+'/images/'+i} owner={owner} alt={'评论配图 '+(i+1)}/>)}</div>:null;}

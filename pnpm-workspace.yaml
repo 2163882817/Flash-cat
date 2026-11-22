@@ -1,0 +1,16 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# esbuild：Vite 平台二进制；prisma / @prisma/engines：Prisma CLI 安装脚本。
+allowBuilds:
+  '@prisma/engines': true
+  esbuild: true
+  prisma: true
+
+minimumReleaseAgeExclude:
+  - '@nestjs/common@12.3.2'
+  - '@nestjs/core@12.3.2'
+  - '@nestjs/platform-fastify@12.3.2'
+
+storeDir: C:\Users\86184\AppData\Local\pnpm\store\v11

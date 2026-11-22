@@ -1,0 +1,17 @@
+import {ContractValidationError,decodeCursorPage,decodeObjectId,decodeUtcTimestamp} from './core.ts';
+export const ADMIN_ACTIONS=['ADMIN_PROVISIONED','ADMIN_LOGIN','ADMIN_REAUTH','ADMIN_LOGOUT','ADMIN_ACCESS_DENIED','PROFILE_REVIEW_APPROVED','PROFILE_REVIEW_REJECTED','POST_REVIEW_APPROVED','POST_REVIEW_REJECTED','POST_REVIEW_HIDDEN','POST_REVIEW_RESTORED','REPORT_CASE_UPDATED','RECOMMENDATION_UPDATED','COMMENT_REVIEWED','COMMENT_REPORT_UPDATED','COMMENT_APPEAL_REVIEWED','CATALOG_EDIT_SUBMITTED','CATALOG_EDIT_REVIEWED','CATALOG_PUBLISHED','CATALOG_CORRECTION_DECIDED','LINEUP_REVIEWED','RECRUITMENT_MESSAGE_REVIEWED','COMMUNITY_EVENT_DRAFT_SAVED','COMMUNITY_EVENT_PUBLISHED','COMMUNITY_EVENT_CANCELLED'] as const;
+export type AdminAction=typeof ADMIN_ACTIONS[number];
+export const ADMIN_ROLES=['BOARD_MODERATOR','DATA_EDITOR','OPERATOR','SUPER_ADMIN'] as const;
+export type AdminRoleCode=typeof ADMIN_ROLES[number];
+export interface AdminRole{code:AdminRoleCode;scope:'GLOBAL'|'BOARD';boardId:string|null;boardName:string|null}
+export interface AdminIdentity{loginName:string;roles:AdminRole[];expiresAt:string;freshPasswordUntil:string}
+export interface AdminAuditEntry{id:string;action:AdminAction;outcome:'SUCCESS'|'FAILURE'|'DENIED';reason:string;createdAt:string;beforeSummary:Record<string,boolean>;afterSummary:Record<string,boolean>}
+const obj=(value:unknown):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new ContractValidationError('admin');return value as Record<string,unknown>;};
+export function decodeAdminIdentity(value:unknown):AdminIdentity{
+  const data=obj(value);if(typeof data.loginName!=='string'||! /^[a-z0-9][a-z0-9_.-]{2,47}$/.test(data.loginName)||!Array.isArray(data.roles)||!data.roles.length||data.roles.length>1000)throw new ContractValidationError('adminIdentity');
+  const roles=data.roles.map(value=>{const role=obj(value);if(!ADMIN_ROLES.includes(role.code as AdminRoleCode)||!['GLOBAL','BOARD'].includes(String(role.scope)))throw new ContractValidationError('adminRole');const boardId=role.scope==='BOARD'?decodeObjectId(role.boardId):null;if((role.code==='BOARD_MODERATOR')!==(role.scope==='BOARD')||(boardId!==null&&typeof role.boardName!=='string'))throw new ContractValidationError('adminScope');return {code:role.code as AdminRoleCode,scope:role.scope as 'GLOBAL'|'BOARD',boardId,boardName:boardId?role.boardName as string:null};});
+  return {loginName:data.loginName,roles,expiresAt:decodeUtcTimestamp(data.expiresAt),freshPasswordUntil:decodeUtcTimestamp(data.freshPasswordUntil)};
+}
+const summary=(value:unknown)=>{const data=obj(value),result:Record<string,boolean>={};for(const key of ['authenticated','passwordVerified','enabled','pendingReview','publicProfileChanged'])if(typeof data[key]==='boolean')result[key]=data[key];return result;};
+export function decodeAdminAuditEntry(value:unknown):AdminAuditEntry{const data=obj(value);if(!ADMIN_ACTIONS.includes(data.action as AdminAction)||!['SUCCESS','FAILURE','DENIED'].includes(String(data.outcome))||typeof data.reason!=='string'||data.reason.length>500)throw new ContractValidationError('adminAudit');return {id:decodeObjectId(data.id),action:data.action as AdminAction,outcome:data.outcome as AdminAuditEntry['outcome'],reason:data.reason,createdAt:decodeUtcTimestamp(data.createdAt),beforeSummary:summary(data.beforeSummary),afterSummary:summary(data.afterSummary)};}
+export const decodeAdminAuditPage=(value:unknown)=>decodeCursorPage(value,decodeAdminAuditEntry);

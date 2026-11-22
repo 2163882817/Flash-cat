@@ -1,0 +1,51 @@
+{
+  "name": "@lumi/api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "admin:setup": "node scripts/setup-admin.mjs",
+    "admin:bootstrap": "pnpm build && node scripts/bootstrap-first-admin.mjs",
+    "admin:provision": "pnpm build && node scripts/provision-admin.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-email-assets.mjs",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:http": "pnpm build && node scripts/smoke-http.mjs",
+    "test:credentials": "pnpm build && node scripts/check-credentials.mjs",
+    "test:email:http": "pnpm build && node scripts/smoke-email-auth.mjs",
+    "test:session:http": "pnpm build && node scripts/smoke-session-refresh.mjs",
+    "verify:smtp": "pnpm build && node scripts/verify-smtp.mjs",
+    "preview:email": "pnpm build && node scripts/preview-email.mjs"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.4.3",
+    "@lumi/contracts": "workspace:*",
+    "@lumi/database": "workspace:*",
+    "@nestjs/common": "12.3.2",
+    "@nestjs/core": "12.3.2",
+    "@nestjs/platform-fastify": "12.3.2",
+    "fastify": "5.12.7",
+    "nodemailer": "10.2.1",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "sharp": "0.35.5",
+    "@lumi/server-domain": "workspace:*"
+  },
+  "devDependencies": {
+    "@lumi/api-client": "workspace:*",
+    "@types/node": "24.19.2",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "lumi": {
+    "status": "implemented",
+    "purpose": "邮箱验证码注册登录、加密身份、事务验证、Cookie 会话与 SMTP 发码；本地持久化仅开发环境"
+  }
+}

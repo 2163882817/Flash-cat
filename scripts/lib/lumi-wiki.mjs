@@ -81,7 +81,7 @@ function parseHtml(data){const text=data.parse?.text;if(typeof text==='string')r
 function refsFor(record){return [record.thumbnail,record.portrait,...(record.skills??[]).map(s=>s.image),...(record.evolutions??[]).map(e=>e.image)].filter(Boolean);}
 function pngInfo(bytes){if(bytes.length<24||!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw Error('BWIKI图片不是PNG');const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);if(!width||!height||width>8192||height>8192)throw Error('BWIKI图片尺寸不符合预期');return {width,height};}
 export async function syncWiki({root,force=false,fetcher=fetch,now=Date.now(),log=console.log}={}){
- const output=resolve(root,'apps/mobile/src/catalog/wiki-catalog.json'),cacheRoot=resolve(root,'.cache/lumi-wiki'),statusPath=join(cacheRoot,'status.json');
+ const output=resolve(root,'apps/client/src/catalog/wiki-catalog.json'),cacheRoot=resolve(root,'.cache/lumi-wiki'),statusPath=join(cacheRoot,'status.json');
  await mkdir(cacheRoot,{recursive:true});
  const old=await readJson(output);
  if(!force&&!isDue(old,now))return {status:'fresh',count:old.entries.filter(e=>!e.retired).length};

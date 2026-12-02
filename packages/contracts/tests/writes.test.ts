@@ -37,7 +37,7 @@ describe('幂等键契约', () => {
 
   it('操作标签接受方法与路径组合，拒绝空白和查询文本', () => {
     expect(decodeIdempotencyOperation('POST:/posts')).toBe('POST:/posts');
-    expect(decodeIdempotencyOperation('POST:/recruitments/abc/applications/def/decision')).toContain('decision');
+    expect(decodeIdempotencyOperation('POST:/posts/abc/reports/def/decision')).toContain('decision');
     for (const operation of ['POST /posts', 'POST:/posts?id=1', '', 'x'.repeat(129), ':/posts', null, 9]) {
       expect(() => decodeIdempotencyOperation(operation)).toThrow(ContractValidationError);
     }

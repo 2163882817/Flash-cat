@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskApi=Join-Path $taskRoot 'apps/api'
 $taskAdmin=Join-Path $taskRoot 'apps/admin'
-$taskMobile=Join-Path $taskRoot 'apps/mobile'
+$taskClient=Join-Path $taskRoot 'apps/client'
 $taskLogs=Join-Path $taskApi '.local/admin-runtime'
 [string]$taskNode=(Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 if ([int]((& $taskNode -p 'process.versions.node').Split('.')[0]) -lt 24) { throw '需要Node.js 24或以上。' }
@@ -58,9 +58,9 @@ try {
   $taskSession=Invoke-RestMethod -Uri 'http://127.0.0.1:5174/api/admin/v1/auth/session' -TimeoutSec 3
   if ($taskProxy.data.enabled -ne $true -or $taskSession.data.authenticated -isnot [bool]) { throw '管理页面代理响应不符合预期，请查看启动日志。' }
   if ((Get-TaskListener 5173).Count -eq 0) {
-    $taskMobileVite=Join-Path $taskMobile 'node_modules/vite/bin/vite.js'
-    if (-not (Test-Path -LiteralPath $taskMobileVite)) { throw '未安装社区页面依赖，请先运行pnpm install --frozen-lockfile。' }
-    Start-Process -FilePath $taskNode -ArgumentList ('"'+$taskMobileVite+'" --host 127.0.0.1') -WorkingDirectory $taskMobile -WindowStyle Hidden -RedirectStandardOutput (Join-Path $taskLogs 'community.log') -RedirectStandardError (Join-Path $taskLogs 'community-error.log') | Out-Null
+    $taskClientVite=Join-Path $taskClient 'node_modules/vite/bin/vite.js'
+    if (-not (Test-Path -LiteralPath $taskClientVite)) { throw '未安装社区页面依赖，请先运行pnpm install --frozen-lockfile。' }
+    Start-Process -FilePath $taskNode -ArgumentList ('"'+$taskClientVite+'" --host 127.0.0.1') -WorkingDirectory $taskClient -WindowStyle Hidden -RedirectStandardOutput (Join-Path $taskLogs 'community.log') -RedirectStandardError (Join-Path $taskLogs 'community-error.log') | Out-Null
   }
   Wait-TaskEndpoint 'http://127.0.0.1:5173/api/v1/health/live'
   $taskCommunityPage=Invoke-WebRequest -Uri 'http://127.0.0.1:5173/' -TimeoutSec 3

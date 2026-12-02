@@ -18,8 +18,6 @@ const queues:Record<AdminWorkbenchQueue,{scope:'profile'|'operations'|'catalog';
   lineupReviews:{scope:'operations',source:`lineup_revisions r JOIN lineups l ON l.id=r.lineup_id
     JOIN users u ON u.id=l.author_id LEFT JOIN lineup_review_decisions d ON d.revision_id=r.id
     WHERE d.revision_id IS NULL AND ${active}`},
-  recruitmentMessageReviews:{scope:'operations',source:`recruitment_messages m JOIN recruitments r ON r.id=m.recruitment_id
-    WHERE m.status='PENDING_REVIEW' AND r.closed_at IS NULL`},
   postReports:{scope:'operations',source:`post_report_cases WHERE ${openCases}`},
   commentReports:{scope:'operations',source:`comment_report_cases WHERE ${openCases}`},
   commentAppeals:{scope:'operations',source:`comment_appeals WHERE ${openCases}`},
@@ -31,7 +29,6 @@ const queues:Record<AdminWorkbenchQueue,{scope:'profile'|'operations'|'catalog';
     AND (publication->>'endsAt')::timestamptz<=statement_timestamp()`},
   publicationFailures:{scope:'operations',source:`outbox_events WHERE ${failing}`},
   interactionNotificationFailures:{scope:'operations',source:`reply_notification_events WHERE ${failing}`},
-  recruitmentNotificationFailures:{scope:'operations',source:`recruitment_notification_events WHERE ${failing}`},
   searchFailures:{scope:'operations',source:'search_index_objects WHERE last_error IS NOT NULL'},
 };
 

@@ -55,6 +55,5 @@ export * from './lineup-drafts.ts';
 export * from './lineup-reviews.ts';
 export * from './public-lineups.ts';
 export * from './lineup-interactions.ts';
-export * from './recruitments.ts';
 export * from './community-events.ts';
 export * from './admin-workbench.ts';

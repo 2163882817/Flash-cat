@@ -5,20 +5,20 @@ import {AdminError,readAdminWorkbench} from './admin-client';
 import './operations-workbench.css';
 
 const groups:readonly {title:string;queues:readonly AdminWorkbenchQueue[]}[]=[
-  {title:'待审内容',queues:['postReviews','commentReviews','profileReviews','lineupReviews','recruitmentMessageReviews']},
+  {title:'待审内容',queues:['postReviews','commentReviews','profileReviews','lineupReviews']},
   {title:'举报案件',queues:['postReports','commentReports']},
   {title:'申诉',queues:['commentAppeals']},
   {title:'资料核查',queues:['catalogReviews','catalogCorrections']},
   {title:'活动',queues:['endedEvents']},
-  {title:'异常任务',queues:['publicationFailures','interactionNotificationFailures','recruitmentNotificationFailures','searchFailures']},
+  {title:'异常任务',queues:['publicationFailures','interactionNotificationFailures','searchFailures']},
 ];
 
 const labels:Record<AdminWorkbenchQueue,string>={
   postReviews:'帖子待审',commentReviews:'评论待审',profileReviews:'用户资料待审',lineupReviews:'阵容待审',
-  recruitmentMessageReviews:'招募留言待审',postReports:'帖子举报待处理',commentReports:'评论举报待处理',
+  postReports:'帖子举报待处理',commentReports:'评论举报待处理',
   commentAppeals:'评论申诉待处理',catalogReviews:'资料修订待审',catalogCorrections:'玩家资料纠错待处理',
   endedEvents:'已截止活动',publicationFailures:'内容发布',interactionNotificationFailures:'互动通知',
-  recruitmentNotificationFailures:'招募通知',searchFailures:'搜索索引',
+  searchFailures:'搜索索引',
 };
 
 export const workbenchQueueAnchor=(queue:AdminWorkbenchQueue)=>'operations-'+queue;

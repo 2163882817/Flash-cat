@@ -2,7 +2,6 @@ import {decodeAdminCommentReportPage,decodeAdminCommentReportCase} from '@lumi/c
 import {decodeAdminAuditPage,decodeAdminIdentity,decodeProfileReviewPage,decodePostReviewItem,decodePostReviewPage,decodeAdminReportPage,decodeAdminReportCase} from '@lumi/contracts';
 import type {AdminIdentity,PostReviewAction,PostReviewState} from '@lumi/contracts';
 import type {LineupReviewItem, LineupSubmission} from '@lumi/contracts';
-import type {RecruitmentMessageReview} from '@lumi/contracts';
 import type {AdminCommunityEvent,CommunityEventInput} from '@lumi/contracts';
 import {decodeAdminWorkbench} from '@lumi/contracts';
 export class AdminError extends Error{constructor(readonly status:number){super(status===400?'请检查管理员账号及12至128字符密码。':status===401?'管理员账号或密码未通过验证。':status===403?'后台验证已过期或超出权限，请重试。':status===409?'该条待审已被处理或撤回，请刷新队列。':status===429?'尝试次数过多，请稍后再试。':'暂时无法连接后台服务，请重试。');}}
@@ -103,15 +102,6 @@ export const decideCommentAppealReview=(id:string,input:ReturnType<typeof decode
 import type {CommentState} from '@lumi/contracts';
 export const readCommentReviews=(state:CommentState,login:string,cursor?:string)=>locked(async()=>{try{return decodeCommentReviewPage(await request('comment-reviews?'+new URLSearchParams({state,...cursor?{cursor}:{}}),{headers:{'X-Expected-Admin':login}},api));}catch(e){if(e instanceof AdminError)throw e;throw new AdminError(0);}});
 export const decideCommentReview=(id:string,action:string,expectedVersion:number,reason:string,login:string)=>locked(async()=>{try{return decodeCommentReviewItem(await writeApi('comment-reviews/'+encodeURIComponent(id)+'/'+encodeURIComponent(action),{expectedVersion,reason},login));}catch(e){if(e instanceof AdminError)throw e;throw new AdminError(0);}});
-
-export function readRecruitmentMessageReviews(login:string,state:'PENDING_REVIEW'|'PUBLISHED',after?:string) {
-  return locked(async()=>await request('recruitment-message-reviews?'+new URLSearchParams({state,...(after?{after}:{})}),
-    {headers:{'X-Expected-Admin':login}},api) as {items:RecruitmentMessageReview[];nextCursor:string|null});
-}
-
-export function decideRecruitmentMessage(id:string,action:'approve'|'reject'|'hide',expectedVersion:number,reason:string,login:string) {
-  return locked(()=>writeApi('recruitment-message-reviews/'+encodeURIComponent(id)+'/'+action,{expectedVersion,reason},login));
-}
 
 export const readCommunityEvents=(login:string,after?:string)=>locked(async()=>
   await request('events'+(after?'?after='+encodeURIComponent(after):''),

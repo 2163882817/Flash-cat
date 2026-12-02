@@ -35,7 +35,7 @@ beforeAll(async()=>{
  admin=await createApiApplication(AdminModule.configure(auth,undefined,undefined,undefined,undefined,undefined,undefined,undefined,catalog,new AdminCatalogReviewService(auth,settings.signingKey,settings.namespace)),undefined,'api/admin/v1');
  app=await createApiApplication(PublicCatalogModule.configure(new PublicCatalogService(db,key,'history-test')));otherNamespace=await createApiApplication(PublicCatalogModule.configure(new PublicCatalogService(db,key,'other-namespace')));
  csrf=(await admin.inject({method:'GET',url:'/api/admin/v1/auth/config'})).json().data.csrfToken;
- fixture=JSON.parse(await readFile(new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
+ fixture=JSON.parse(await readFile(new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
  const initial=structuredClone(fixture);initial.entries=[initial.entries.find(e=>e.id==='fire')!,initial.entries.find(e=>e.id==='leaf')!,initial.entries.find(e=>e.id==='capy')!];initial.assets={};fixture=initial;await importWikiCatalog(db,initial);
  entries=[];for(const item of initial.entries)entries.push((await readCatalogEntry(db,String(item.id)))!.entryId);
  editors=[];for(let i=0;i<3;i++)editors.push(await actor('history-editor-'+i));reviewer=await actor('history-independent');

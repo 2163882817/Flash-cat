@@ -63,7 +63,7 @@ beforeAll(async()=>{
  backend=await createApiApplication(AdminModule.configure(adminAuth,undefined,undefined,undefined,undefined,undefined,undefined,undefined,catalog,undefined,corrections),undefined,'api/admin/v1');
  publicApp=await createApiApplication(CatalogCorrectionModule.configure(new CatalogCorrectionService(db,auth,authSettings.sourceKey,authSettings.namespace)));
  csrf=(await backend.inject({method:'GET',url:'/api/admin/v1/auth/config'})).json().data.csrfToken;
- const initial=JSON.parse(await readFile(new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;initial.entries=initial.entries.slice(0,2);initial.assets={};await importWikiCatalog(db,initial);
+ const initial=JSON.parse(await readFile(new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;initial.entries=initial.entries.slice(0,2);initial.assets={};await importWikiCatalog(db,initial);
  entries=[];for(const item of initial.entries)entries.push((await readCatalogEntry(db,String(item.id)))!.entryId);
  editor=await admin('decision-editor');reviewer=await admin('decision-reviewer');operator=await admin('decision-operator','OPERATOR');
  publication=await makePublication(entries[0]!,1,null,0);otherPublication=await makePublication(entries[1]!,1,null,0);

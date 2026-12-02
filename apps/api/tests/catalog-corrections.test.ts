@@ -36,7 +36,7 @@ beforeAll(async()=>{
  db=await createAuthDatabase({driver:'pglite',environment:'test'});auth=new EmailAuthService(db,{async send(){throw Error('real mail forbidden');}},settings);csrf=auth.configuration().csrfToken;
  const correction=new CatalogCorrectionService(db,auth,settings.sourceKey,settings.namespace),catalog=new PublicCatalogService(db,settings.sourceKey,settings.namespace);
  app=await createApiApplication({module:TestRoot,imports:[CatalogCorrectionModule.configure(correction),PublicCatalogModule.configure(catalog)]});backend=await createApiApplication(AdminModule.configure(),undefined,'api/admin/v1');
- const initial=JSON.parse(await readFile(new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;initial.entries=initial.entries.slice(0,3);initial.assets={};await importWikiCatalog(db,initial);
+ const initial=JSON.parse(await readFile(new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;initial.entries=initial.entries.slice(0,3);initial.assets={};await importWikiCatalog(db,initial);
  entries=[];for(const item of initial.entries)entries.push((await readCatalogEntry(db,String(item.id)))!.entryId);
  editor=await admin('correction-editor');reviewer=await admin('correction-reviewer');publication=await makePublication(entries[0]!);otherPublication=await makePublication(entries[1]!);
 },120000);

@@ -5,7 +5,7 @@ import {importWikiCatalog,readCatalogEntry} from '../src/catalog-storage.ts';
 
 type Snapshot={schemaVersion:number;sourceUrl:string;catalogRevision:number;checkedAt:string;entries:Record<string,unknown>[];assets:Record<string,unknown>};
 const migrationRoot=new URL('../prisma/migrations/',import.meta.url);
-const snapshotPath=new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url);
+const snapshotPath=new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url);
 let db:PGlite,snapshot:Snapshot;
 
 beforeAll(async()=>{

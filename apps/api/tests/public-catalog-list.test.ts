@@ -21,7 +21,7 @@ async function publish(index:number,submission:string,review:string,previous:str
 const get=(path='')=>app.inject({method:'GET',url:'/api/v1/catalog'+path});
 beforeAll(async()=>{
  db=await createAuthDatabase({driver:'pglite',environment:'test'});app=await createApiApplication(PublicCatalogModule.configure(new PublicCatalogService(db,randomBytes(32),'isolation')));
- fixture=JSON.parse(await readFile(new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
+ fixture=JSON.parse(await readFile(new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
  const initial=structuredClone(fixture),fire=initial.entries.find(e=>e.id==='fire')!,leaf=initial.entries.find(e=>e.id==='leaf')!;
  initial.entries=[fire,leaf,...initial.entries.filter(e=>e.id!=='fire'&&e.id!=='leaf').slice(0,24)];initial.assets={};fixture=initial;
  await importWikiCatalog(db,initial);entries=[];for(const item of initial.entries)entries.push((await readCatalogEntry(db,String(item.id)))!.entryId);

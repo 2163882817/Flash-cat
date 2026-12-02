@@ -1,8 +1,0 @@
-{
-  "appId": "com.example.lumicamp",
-  "appName": "噜咪营地验证版",
-  "webDir": "../../dist",
-  "loggingBehavior": "none",
-  "server": { "androidScheme": "https", "cleartext": false },
-  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }
-}

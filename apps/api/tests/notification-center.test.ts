@@ -64,7 +64,6 @@ describe('通知中心',()=>{
   const interaction=(await list(owner,'INTERACTION')).json().data;
   expect(interaction.items).toMatchObject([{kind:'POST_LIKES',likeCount:1}]);
   expect((await list(owner,'SYSTEM')).json().data.items).toMatchObject([{kind:'SYSTEM_POST_APPROVED'}]);
-  expect((await list(owner,'RECRUITMENT')).json().data.items).toEqual([]);
   expect((await list(owner,'SUBSCRIPTION')).json().data.items).toEqual([]);
   const readAll=(category:string)=>app.inject({method:'POST',url:'/api/v1/me/notifications/read-all',headers:headers(owner),payload:{category,readThrough:interaction.readThrough}});
   expect((await readAll('SYSTEM')).statusCode).toBe(400);
@@ -98,7 +97,7 @@ describe('通知中心',()=>{
  it('调整偏好与免打扰保留已有站内消息',async()=>{
   const owner=await account(),a=await account(),item=await post(owner);
   expect((await like(a,item.id)).statusCode).toBe(200);
-  const prefs={replyEnabled:true,acceptedEnabled:true,likeEnabled:false,recruitmentEnabled:false,systemEnabled:false,
+  const prefs={replyEnabled:true,acceptedEnabled:true,likeEnabled:false,systemEnabled:false,
    quietHours:{enabled:true,start:'22:00',end:'08:00',timeZone:'Asia/Shanghai'},expectedVersion:0};
   const saved=await app.inject({method:'PUT',url:'/api/v1/me/notifications/preferences',headers:headers(owner),payload:prefs});
   expect(saved.statusCode).toBe(200);

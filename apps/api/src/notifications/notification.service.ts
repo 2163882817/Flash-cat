@@ -11,7 +11,7 @@ import {categoryConditions,inboxRows,individualRows,interactionSelect,likeRows} 
 import type {NotificationCategory,NotificationKind} from '@lumi/contracts';
 const fail=(s:number):never=>{throw new HttpException('站内消息请求未完成',s);};
 type Row={kind:NotificationKind;id:string;sequence:string;created_at:Date;read_at:Date|null;
- post_id:string|null;comment_id:string|null;recruitment_id:string|null;activity_id:string|null;cancellation_reason:string|null;
+ post_id:string|null;comment_id:string|null;activity_id:string|null;cancellation_reason:string|null;
  like_bucket:string|null;like_count:number;available:boolean};
 const dto=(r:Row)=>decodeNotification({kind:r.kind,id:r.id,createdAt:new Date(r.created_at).toISOString(),available:r.available,
  unread:r.available&&!r.read_at,...(r.available && r.kind==='EVENT_CANCELLED'?{cancellationReason:r.cancellation_reason}:{}),
@@ -90,16 +90,16 @@ export class NotificationService {
  }
 
  async #preferences(transaction: DatabaseSqlClient, owner: string) {
-  const found = await transaction.query(`SELECT reply_enabled,accepted_enabled,event_enabled,like_enabled,recruitment_enabled,
+  const found = await transaction.query(`SELECT reply_enabled,accepted_enabled,event_enabled,like_enabled,
    system_enabled,quiet_enabled,quiet_start,quiet_end,quiet_time_zone,version FROM notification_preferences WHERE owner_id=$1`, [owner]);
   const row=found.rows[0] as {reply_enabled:boolean;accepted_enabled:boolean;event_enabled:boolean;like_enabled:boolean;
-    recruitment_enabled:boolean;system_enabled:boolean;quiet_enabled:boolean;quiet_start:string;quiet_end:string;
+    system_enabled:boolean;quiet_enabled:boolean;quiet_start:string;quiet_end:string;
     quiet_time_zone:string;version:number}|undefined;
   if(!row)return decodeNotificationPreferences({replyEnabled:true,acceptedEnabled:true,version:0});
   const quietHours={enabled:row.quiet_enabled,start:row.quiet_start,end:row.quiet_end,timeZone:row.quiet_time_zone};
   return decodeNotificationPreferences({replyEnabled:row.reply_enabled,acceptedEnabled:row.accepted_enabled,version:row.version,
     ...(row.event_enabled?{}:{eventEnabled:false}),...(row.like_enabled?{}:{likeEnabled:false}),
-    ...(row.recruitment_enabled?{}:{recruitmentEnabled:false}),...(row.system_enabled?{}:{systemEnabled:false}),
+    ...(row.system_enabled?{}:{systemEnabled:false}),
     ...(JSON.stringify(quietHours)===JSON.stringify(DEFAULT_NOTIFICATION_QUIET_HOURS)?{}:{quietHours})});
  }
 
@@ -112,13 +112,13 @@ export class NotificationService {
   try { input = decodeNotificationPreferencesInput(body); } catch { return fail(400); }
   return this.#actor(cookie, expected, async (transaction, owner) => {
    const current = await this.#preferences(transaction, owner);
-   const enabled=current.eventEnabled??true,likes=current.likeEnabled??true,recruitment=current.recruitmentEnabled??true;
+   const enabled=current.eventEnabled??true,likes=current.likeEnabled??true;
    const system=current.systemEnabled??true,quiet=current.quietHours??DEFAULT_NOTIFICATION_QUIET_HOURS;
    const eventEnabled=input.eventEnabled??enabled,likeEnabled=input.likeEnabled??likes;
-   const recruitmentEnabled=input.recruitmentEnabled??recruitment,systemEnabled=input.systemEnabled??system;
+   const systemEnabled=input.systemEnabled??system;
    const quietHours=input.quietHours??quiet;
    const matches = current.replyEnabled===input.replyEnabled && current.acceptedEnabled===input.acceptedEnabled &&
-    enabled===eventEnabled && likes===likeEnabled && recruitment===recruitmentEnabled && system===systemEnabled &&
+    enabled===eventEnabled && likes===likeEnabled && system===systemEnabled &&
     JSON.stringify(quiet)===JSON.stringify(quietHours);
    if (current.version !== input.expectedVersion) {
     if (matches && current.version === input.expectedVersion + 1) return current;
@@ -128,14 +128,14 @@ export class NotificationService {
    if (current.version === 2147483647) return fail(409);
    await transaction.query(`
     INSERT INTO notification_preferences(owner_id,reply_enabled,accepted_enabled,event_enabled,like_enabled,
-     recruitment_enabled,system_enabled,quiet_enabled,quiet_start,quiet_end,quiet_time_zone,version)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1)
+     system_enabled,quiet_enabled,quiet_start,quiet_end,quiet_time_zone,version)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1)
     ON CONFLICT(owner_id) DO UPDATE SET
      reply_enabled=EXCLUDED.reply_enabled, accepted_enabled=EXCLUDED.accepted_enabled,event_enabled=EXCLUDED.event_enabled,
-     like_enabled=EXCLUDED.like_enabled,recruitment_enabled=EXCLUDED.recruitment_enabled,system_enabled=EXCLUDED.system_enabled,
+     like_enabled=EXCLUDED.like_enabled,system_enabled=EXCLUDED.system_enabled,
      quiet_enabled=EXCLUDED.quiet_enabled,quiet_start=EXCLUDED.quiet_start,quiet_end=EXCLUDED.quiet_end,quiet_time_zone=EXCLUDED.quiet_time_zone,
      version=notification_preferences.version+1
-   `, [owner,input.replyEnabled,input.acceptedEnabled,eventEnabled,likeEnabled,recruitmentEnabled,systemEnabled,
+   `, [owner,input.replyEnabled,input.acceptedEnabled,eventEnabled,likeEnabled,systemEnabled,
       quietHours.enabled,quietHours.start,quietHours.end,quietHours.timeZone]);
    return this.#preferences(transaction, owner);
   });
@@ -246,8 +246,7 @@ export class NotificationService {
    if(row.kind==='POST_LIKES')return decodeNotificationOpen({available:true,likedPostId:row.post_id});
    if(row.kind==='SYSTEM_POST_APPROVED'||row.kind==='SYSTEM_POST_REJECTED')return decodeNotificationOpen({available:true,ownPostId:row.post_id});
    if(row.activity_id)return decodeNotificationOpen({available:true,eventId:row.activity_id});
-   return decodeNotificationOpen(row.recruitment_id?{available:true,recruitmentId:row.recruitment_id}
-    :{available:true,postId:row.post_id,commentId:row.comment_id});
+   return decodeNotificationOpen({available:true,postId:row.post_id,commentId:row.comment_id});
   });
  }
 }

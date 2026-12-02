@@ -35,7 +35,7 @@ beforeAll(async()=>{
  const service=new CatalogBookmarkService(db,auth,settings.sourceKey,settings.namespace);
  app=await createApiApplication({module:TestRoot,imports:[CatalogBookmarkModule.configure(service),PublicCatalogModule.configure(new PublicCatalogService(db,settings.sourceKey,settings.namespace))]});
  otherNamespace=await createApiApplication({module:TestRoot,imports:[CatalogBookmarkModule.configure(new CatalogBookmarkService(db,auth,settings.sourceKey,'different-test-namespace'))]});
- const initial=JSON.parse(await readFile(new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;initial.entries=initial.entries.slice(0,25);initial.assets={};await importWikiCatalog(db,initial);
+ const initial=JSON.parse(await readFile(new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;initial.entries=initial.entries.slice(0,25);initial.assets={};await importWikiCatalog(db,initial);
  entries=[];for(const item of initial.entries)entries.push((await readCatalogEntry(db,String(item.id)))!.entryId);
  editor=await admin('bookmark-editor');reviewer=await admin('bookmark-reviewer');publications=[];for(const id of entries.slice(0,24))publications.push(await publish(id));
 },120000);

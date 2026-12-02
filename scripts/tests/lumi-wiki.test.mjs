@@ -79,7 +79,7 @@ test('原子JSON替换发布完整文档，序列化失败保留旧文件',()=>f
 }));
 test('隔离同步成功校验原图并在24小时内直接复用，不发网络请求',()=>fixture(async root=>{
   const fake=fakeFetcher(),result=await syncWiki({root,fetcher:fake.fetcher,now,log:()=>{}});
-  assert.deepEqual(result,{status:'updated',count:1,images:2,imagesDownloaded:2,imagesReused:0});const snapshot=JSON.parse(await readFile(join(root,'apps/mobile/src/catalog/wiki-catalog.json'),'utf8'));
+  assert.deepEqual(result,{status:'updated',count:1,images:2,imagesDownloaded:2,imagesReused:0});const snapshot=JSON.parse(await readFile(join(root,'apps/client/src/catalog/wiki-catalog.json'),'utf8'));
   assert.deepEqual(await verifyWiki(snapshot,root),{count:1,images:2});assert.deepEqual(snapshot.entries[0].attributes,['飞','钢']);assert.equal(snapshot.entries[0].thumbnail.path,snapshot.entries[0].portrait.path);
   assert.equal(snapshot.entries[0].skills[1].image.file,iconFile);assert.equal(snapshot.entries[0].skills[1].image.sha256,snapshot.assets[iconFile].sha256);assert.equal(snapshot.entries[0].skills[0].image,null);
   assert.deepEqual(await syncWiki({root,now:now+DAY-1,fetcher:()=>assert.fail('fresh snapshot must not fetch'),log:()=>{}}),{status:'fresh',count:1});
@@ -102,7 +102,7 @@ test('主体revid未变仍重新解析模板渲染的技能与进化资料',()=>
   const evolution=`<div class="lumiGuideEvolution visible-lg"><div><img src="${imageUrl}" alt="测试噜咪进化链图1.png"></div><div><span>20</span></div></div>`;
   const changed=detail.replace('原始技能说明。','模板更新后的技能说明。').replace('<div class="lumiGuideSkill-inherent">',evolution+'<div class="lumiGuideSkill-inherent">');
   const fake=fakeFetcher({detailHtml:changed});await syncWiki({root,force:true,fetcher:fake.fetcher,now:now+DAY,log:()=>{}});
-  const snapshot=JSON.parse(await readFile(join(root,'apps/mobile/src/catalog/wiki-catalog.json'),'utf8')),entry=snapshot.entries[0];
+  const snapshot=JSON.parse(await readFile(join(root,'apps/client/src/catalog/wiki-catalog.json'),'utf8')),entry=snapshot.entries[0];
   assert.equal(entry.revision,2);assert.ok(entry.skills.some(s=>s.description==='模板更新后的技能说明。'));
   assert.equal(entry.evolutions.length,1);assert.equal(entry.evolutions[0].nextLevel,20);
   assert.ok(fake.calls.some(url=>new URL(url).searchParams.get('page')===name));
@@ -122,7 +122,7 @@ test('7条移除1条且共享图更新仍发布完整快照，保留移除项详
     return new Response(JSON.stringify(data));
   };
   await syncWiki({root,fetcher,now,log:()=>{}});
-  const path=join(root,'apps/mobile/src/catalog/wiki-catalog.json'),before=JSON.parse(await readFile(path,'utf8')),removed=before.entries.at(-1);
+  const path=join(root,'apps/client/src/catalog/wiki-catalog.json'),before=JSON.parse(await readFile(path,'utf8')),removed=before.entries.at(-1);
   active=names.slice(0,6);bytes=png();bytes.writeUInt32BE(8,16);
   assert.deepEqual(await syncWiki({root,force:true,fetcher,now:now+DAY,log:()=>{}}),{status:'updated',count:6,images:2,imagesDownloaded:2,imagesReused:0});
   const after=JSON.parse(await readFile(path,'utf8')),retired=after.entries.find(e=>e.id===removed.id);
@@ -134,7 +134,7 @@ test('7条移除1条且共享图更新仍发布完整快照，保留移除项详
 }));
 for(const failure of ['catalog','detail','image'])test('同步'+failure+'失败保留旧完整快照及原图，并释放同步锁',()=>fixture(async root=>{
   const fake=fakeFetcher();await syncWiki({root,fetcher:fake.fetcher,now,log:()=>{}});
-  const path=join(root,'apps/mobile/src/catalog/wiki-catalog.json'),before=await readFile(path,'utf8');
+  const path=join(root,'apps/client/src/catalog/wiki-catalog.json'),before=await readFile(path,'utf8');
   const broken=fakeFetcher(failure==='catalog'?{catalogHtml:'<div>changed</div>'}:failure==='detail'?{detailHtml:'<div>changed</div>'}:{image:Buffer.from('not a PNG')});
   // Change the revision and SHA1 to require revalidation instead of cache reuse.
   const fetcher=async(...args)=>{

@@ -29,7 +29,7 @@ export async function createSearchFixture(){
   });
   return id;
  }
- const snapshot=JSON.parse(await readFile(new URL('../../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
+ const snapshot=JSON.parse(await readFile(new URL('../../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
  snapshot.entries=snapshot.entries.slice(0,3);snapshot.assets={};await importWikiCatalog(db,snapshot);
  const catalogIds:string[]=[];for(const entry of snapshot.entries)catalogIds.push((await readCatalogEntry(db,String(entry.id)))!.entryId);
  async function publishCatalog(id:string,version=1,previous:string|null=null,name=`隔离资料${version}`,gameVersion:string|null=null){

@@ -2,15 +2,14 @@ import {ContractValidationError,decodeObjectId,decodeUtcTimestamp} from './core.
 import {decodeCommunityEventCancellation} from './community-events.ts';
 const fail=():never=>{throw new ContractValidationError('notification');};
 const obj=(v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))return fail();return v as Record<string,unknown>;};
-export const RECRUITMENT_NOTIFICATION_KINDS=['RECRUITMENT_APPROVED','RECRUITMENT_MEMBER_JOINED','RECRUITMENT_MEMBER_LEFT','RECRUITMENT_CLOSED'] as const;
 export const EVENT_NOTIFICATION_KINDS=['EVENT_START_REMINDER','EVENT_END_REMINDER','EVENT_CANCELLED'] as const;
-export const NOTIFICATION_CATEGORIES={INTERACTION:'互动',RECRUITMENT:'招募',SUBSCRIPTION:'订阅',SYSTEM:'系统'} as const;
+export const NOTIFICATION_CATEGORIES={INTERACTION:'互动',SUBSCRIPTION:'订阅',SYSTEM:'系统'} as const;
 export type NotificationCategory=keyof typeof NOTIFICATION_CATEGORIES;
 export const decodeNotificationCategory=(value:unknown):NotificationCategory=>{
  if(typeof value!=='string'||!Object.hasOwn(NOTIFICATION_CATEGORIES,value))return fail();
  return value as NotificationCategory;
 };
-const notificationKinds=['REPLY','ACCEPTED','POST_LIKES',...RECRUITMENT_NOTIFICATION_KINDS,...EVENT_NOTIFICATION_KINDS,
+const notificationKinds=['REPLY','ACCEPTED','POST_LIKES',...EVENT_NOTIFICATION_KINDS,
  'SYSTEM_POST_APPROVED','SYSTEM_POST_REJECTED'] as const;
 export type NotificationKind=typeof notificationKinds[number];
 export function decodeNotification(v:unknown){
@@ -55,12 +54,8 @@ export function decodeNotificationOpen(v:unknown){
  const x=obj(v);
  if(typeof x.available!=='boolean')return fail();
  if(!x.available){
-  if(x.postId!==undefined||x.commentId!==undefined||x.recruitmentId!==undefined||x.eventId!==undefined||x.ownPostId!==undefined||x.likedPostId!==undefined)return fail();
-  return {available:false as const};
- }
- if(x.recruitmentId!==undefined){
   if(x.postId!==undefined||x.commentId!==undefined||x.eventId!==undefined||x.ownPostId!==undefined||x.likedPostId!==undefined)return fail();
-  return {available:true as const,recruitmentId:decodeObjectId(x.recruitmentId)};
+  return {available:false as const};
  }
  if(x.eventId!==undefined){
   if(x.postId!==undefined||x.commentId!==undefined||x.ownPostId!==undefined||x.likedPostId!==undefined)return fail();
@@ -99,19 +94,18 @@ function decodeQuietHours(value:unknown):NotificationQuietHours {
 export function decodeNotificationPreferences(value: unknown) {
  const input = obj(value);
  if (typeof input.replyEnabled !== 'boolean' || typeof input.acceptedEnabled !== 'boolean'
-  || ['eventEnabled','likeEnabled','recruitmentEnabled','systemEnabled'].some(key=>input[key]!==undefined && typeof input[key]!=='boolean')
+  || ['eventEnabled','likeEnabled','systemEnabled'].some(key=>input[key]!==undefined && typeof input[key]!=='boolean')
   || !Number.isInteger(input.version) || Number(input.version) < 0 || Number(input.version) > 2147483647) return fail();
  return {replyEnabled: input.replyEnabled, acceptedEnabled: input.acceptedEnabled, version: Number(input.version),
   ...(typeof input.eventEnabled==='boolean'?{eventEnabled:input.eventEnabled}:{}),
   ...(typeof input.likeEnabled==='boolean'?{likeEnabled:input.likeEnabled}:{}),
-  ...(typeof input.recruitmentEnabled==='boolean'?{recruitmentEnabled:input.recruitmentEnabled}:{}),
   ...(typeof input.systemEnabled==='boolean'?{systemEnabled:input.systemEnabled}:{}),
   ...(input.quietHours===undefined?{}:{quietHours:decodeQuietHours(input.quietHours)})};
 }
 
 export function decodeNotificationPreferencesInput(value: unknown) {
  const input = obj(value);
- if (Object.keys(input).some(key=>!['replyEnabled','acceptedEnabled','eventEnabled','likeEnabled','recruitmentEnabled','systemEnabled',
+ if (Object.keys(input).some(key=>!['replyEnabled','acceptedEnabled','eventEnabled','likeEnabled','systemEnabled',
   'quietHours','expectedVersion'].includes(key))) return fail();
  const {version,...preferences} = decodeNotificationPreferences({...input,version:input.expectedVersion});
  return {...preferences,expectedVersion:version};

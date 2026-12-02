@@ -1,6 +1,5 @@
 import {consumeReplyNotification} from './reply-notifications.mjs';
 import {publishApproved} from './publication.mjs';
-import {consumeRecruitmentNotification,expireRecruitments,inspectRecruitmentCounts} from './recruitment-lifecycle.mjs';
 import {consumeCommunityEventNotification} from './community-event-reminders.mjs';
 // Development DB executor. No external I/O occurs inside the consumer transaction.
 export async function consumeOne(db) {
@@ -27,7 +26,7 @@ export async function consumeOne(db) {
   }
 }
 export function startWorker(db,report=()=>{}) {
-  let active,stopped=false,nextInspection=0,inspectionCursor=null;
+  let active,stopped=false;
   const tick=()=>{if(stopped||active)return;active=(async()=>{
     try{await publishApproved(db,report);}catch{report({component:'publication-recovery',outcome:'retry-pending'});}
     try {
@@ -35,20 +34,8 @@ export function startWorker(db,report=()=>{}) {
       for(let i=0;i<20&&!stopped;i++)if(!await consumeReplyNotification(db))break;
     } catch {report({component:'publication-worker',outcome:'retry-pending'});}
     try {
-      for(let i=0;i<20&&!stopped;i++)if(!await consumeRecruitmentNotification(db))break;
-    } catch {report({component:'recruitment-notification',outcome:'retry-pending'});}
-    try {
       for(let i=0;i<20&&!stopped;i++)if(!await consumeCommunityEventNotification(db))break;
     } catch {report({component:'community-event-notification',outcome:'retry-pending'});}
-    if (!stopped && Date.now()>=nextInspection) {
-      nextInspection=Date.now()+30_000;
-      try {
-        const expired=await expireRecruitments(db);
-        const {nextCursor,checked,repaired,invalid}=await inspectRecruitmentCounts(db,inspectionCursor);
-        inspectionCursor=nextCursor;
-        if (expired || repaired || invalid) report({component:'recruitment-inspection',expired,checked,repaired,invalid});
-      } catch {report({component:'recruitment-inspection',outcome:'retry-pending'});}
-    }
   })().catch(()=>report({component:'publication-worker',outcome:'retry-pending'})).finally(()=>{active=undefined;});};
   const timer=setInterval(tick,2000);timer.unref();tick();
   return {async close(){stopped=true;clearInterval(timer);await active;}};

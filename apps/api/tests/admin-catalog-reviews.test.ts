@@ -38,7 +38,7 @@ beforeAll(async()=>{
  backend=await createApiApplication(AdminModule.configure(admin,undefined,undefined,undefined,undefined,undefined,undefined,undefined,catalog,new AdminCatalogReviewService(admin,settings.signingKey,settings.namespace)),undefined,'api/admin/v1');
  publicApp=await createApiApplication(AppModule.configure({channel:'disabled'}));
  csrf=(await backend.inject({method:'GET',url:'/api/admin/v1/auth/config'})).json().data.csrfToken;
- fixture=JSON.parse(await readFile(new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
+ fixture=JSON.parse(await readFile(new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
  const initial=structuredClone(fixture),fire=initial.entries.find(e=>e.id==='fire')!,leaf=initial.entries.find(e=>e.id==='leaf')!;initial.entries=[fire,leaf,...initial.entries.filter(e=>e.id!=='fire'&&e.id!=='leaf').slice(0,35)];initial.assets={};fixture=initial;
  await importWikiCatalog(db,initial);entries=[];for(const item of initial.entries)entries.push((await readCatalogEntry(db,String(item.id)))!.entryId);
  editor=await reviewer('DATA_EDITOR');editor2=await reviewer('DATA_EDITOR');independent=await reviewer('DATA_EDITOR');operator=await reviewer('OPERATOR');superAdmin=await reviewer('SUPER_ADMIN');

@@ -36,7 +36,7 @@ beforeAll(async()=>{
  backend=await createApiApplication(AdminModule.configure(admin,undefined,undefined,undefined,undefined,undefined,undefined,undefined,catalog),undefined,'api/admin/v1');
  publicApp=await createApiApplication(AppModule.configure({channel:'disabled'}));
  csrf=(await backend.inject({method:'GET',url:'/api/admin/v1/auth/config'})).json().data.csrfToken;
- snapshot=JSON.parse(await readFile(new URL('../../../apps/mobile/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
+ snapshot=JSON.parse(await readFile(new URL('../../../apps/client/src/catalog/wiki-catalog.json',import.meta.url),'utf8')) as Snapshot;
  const initial=structuredClone(snapshot),fire=initial.entries.find(e=>e.id==='fire')!,missing=initial.entries.find(e=>e.stage===null&&e.id!=='fire')!;
  initial.entries=[fire,missing,...initial.entries.filter(e=>e.id!=='fire'&&e.id!==missing.id).slice(0,24)];initial.assets={};await importWikiCatalog(db,initial);
  entryId=(await readCatalogEntry(db,'fire'))!.entryId;

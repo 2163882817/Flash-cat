@@ -13,7 +13,7 @@ try {
  if(process.env.AUTH_DATABASE_DRIVER!=='pglite'||!['development','test'].includes(environment)||!process.env.AUTH_DATA_DIR)throw Error('CONFIG');
  const local=await realpath(path.join(api,'.local')),directory=await realpath(path.resolve(api,process.env.AUTH_DATA_DIR));
  const relative=path.relative(local,directory);if(!relative||relative.startsWith('..')||path.isAbsolute(relative))throw Error('PATH');
- const snapshot=decodeWikiCatalogSnapshot(JSON.parse(await readFile(path.join(root,'apps/mobile/src/catalog/wiki-catalog.json'),'utf8')));
+ const snapshot=decodeWikiCatalogSnapshot(JSON.parse(await readFile(path.join(root,'apps/client/src/catalog/wiki-catalog.json'),'utf8')));
  const {createAuthDatabase}=await import('../apps/api/dist/identity/auth-database.js');
  let backup;
  database=await createAuthDatabase({driver:'pglite',environment,dataDir:directory,beforeLocalOpen:async source=>{

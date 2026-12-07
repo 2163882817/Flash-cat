@@ -8,3 +8,13 @@
 .operations-workbench-row svg{flex-shrink:0;color:var(--muted)}
 a.operations-workbench-row:hover span{text-decoration:underline;text-underline-offset:3px}
 .operations-workbench-target{scroll-margin-block-start:18px}
+.health-status-banner{border-radius:12px;padding:14px 16px;margin-bottom:16px;border:1px solid var(--line);background:var(--soft)}
+.health-status-healthy{border-color:#cfe2d4;background:#f2f8f4}
+.health-status-warning{border-color:#ead5b4;background:#fcf6eb}
+.health-status-critical{border-color:#e8c4bf;background:#fbeeea}
+.health-status-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;line-height:1.6}
+.health-status-title span{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+.health-status-note{margin:8px 0 0;font-size:13px;color:var(--muted);line-height:1.6}
+.health-alert-list{margin:10px 0 0;padding-left:20px;font-size:13px;line-height:1.7}
+.health-alert-critical{color:#8c3b32;font-weight:600}
+.health-alert-warning{color:#7c5618;font-weight:600}

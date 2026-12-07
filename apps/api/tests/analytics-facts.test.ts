@@ -116,16 +116,17 @@ describe('发布与采纳事实事件',()=>{
   await expect(readCurrentFactCounts(db,'0000-01-01','0000-12-31')).rejects.toThrow();
  });
  it('迁移前已存在的发布与采纳不回填，迁移后新事件才进入事实',async()=>{
-  const saved={db,app,backend,operator,csrf,adminCsrf},old=await PGlite.create(),root=resolve('../../packages/database/prisma/migrations'),migration='20261111160000_analytics_facts';let oldClosed=false;const oldDb={query:old.query.bind(old),transaction:old.transaction.bind(old),close:async()=>{if(!oldClosed){oldClosed=true;await old.close();}}} as unknown as AuthDatabase;
+  const saved={db,app,backend,operator,csrf,adminCsrf},old=await PGlite.create(),root=resolve('../../packages/database/prisma/migrations');let oldClosed=false;const oldDb={query:old.query.bind(old),transaction:old.transaction.bind(old),close:async()=>{if(!oldClosed){oldClosed=true;await old.close();}}} as unknown as AuthDatabase;
   try{
+   const delayed=new Set(['20261111160000_analytics_facts','20261112090000_client_interactions','20261113090000_analytics_helpful_facts']);
    const migrations=(await readdir(root,{withFileTypes:true})).filter(v=>v.isDirectory()).map(v=>v.name).sort();
-   for(const dir of migrations.filter(name=>name<migration))await old.exec(await readFile(resolve(root,dir,'migration.sql'),'utf8'));
+   for(const dir of migrations.filter(name=>!delayed.has(name)))await old.exec(await readFile(resolve(root,dir,'migration.sql'),'utf8'));
    db=oldDb;const auth=new EmailAuthService(db,{async send(){throw Error('external mail forbidden');}},settings),posts=new PublicQuestionService(db,settings.sourceKey,settings.namespace),admin=new AdminAuthService(db,adminSettings);
    app=await createApiApplication(AppModule.configure({channel:'smtp',environment:'test'},auth,undefined,new BlockService(db,auth,settings.sourceKey,settings.namespace),new QuestionService(db,auth,settings.sourceKey,settings.namespace),undefined,posts,undefined,undefined,undefined,new CommentService(db,auth,posts,settings.sourceKey,settings.namespace),undefined,new QuestionResolutionService(db,auth,posts)));
    backend=await createApiApplication(AdminModule.configure(admin,undefined,new AdminPostReviewService(db,admin),undefined,undefined,new AdminCommentService(db,admin,posts,adminSettings.signingKey,adminSettings.namespace)),undefined,'api/admin/v1');
    csrf=(await app.inject({method:'GET',url:'/api/v1/auth/config'})).json().data.csrfToken;adminCsrf=(await backend.inject({method:'GET',url:'/api/admin/v1/auth/config'})).json().data.csrfToken;operator=await reviewer();
    const author=await account(),answerer=await account(),post=await publishedPost(author),comment=await approved(answerer,post.id,'历史答案');expect((await decideResolution(author,post.id,0,'ACCEPT',comment)).statusCode).toBe(200);
-   for(const dir of migrations.filter(name=>name>=migration))await old.exec(await readFile(resolve(root,dir,'migration.sql'),'utf8'));expect((await db.query('SELECT event_id FROM analytics_fact_events',[])).rows).toHaveLength(0);expect(await readCurrentFactCounts(db,'2020-01-01','2099-12-31')).toEqual([]);
+   for(const dir of migrations.filter(name=>delayed.has(name)))await old.exec(await readFile(resolve(root,dir,'migration.sql'),'utf8'));expect((await db.query('SELECT event_id FROM analytics_fact_events',[])).rows).toHaveLength(0);expect(await readCurrentFactCounts(db,'2020-01-01','2099-12-31')).toEqual([]);
    expect((await decideResolution(author,post.id,1,'CLEAR')).statusCode).toBe(200);expect((await decideResolution(author,post.id,2,'ACCEPT',comment)).statusCode).toBe(200);await publishedPost(await account());const fresh=(await db.query('SELECT kind FROM analytics_fact_events ORDER BY kind',[])).rows;expect(fresh).toEqual([{kind:'ANSWER_ACCEPTED'},{kind:'POST_PUBLISHED'}]);
   }finally{try{if(app!==saved.app)await app.close();if(backend!==saved.backend)await backend.close();await oldDb.close();}finally{({db,app,backend,operator,csrf,adminCsrf}=saved);}}
  },30000);

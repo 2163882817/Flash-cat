@@ -3,7 +3,7 @@ import {decodeAdminAuditPage,decodeAdminIdentity,decodeProfileReviewPage,decodeP
 import type {AdminIdentity,PostReviewAction,PostReviewState} from '@lumi/contracts';
 import type {LineupReviewItem, LineupSubmission} from '@lumi/contracts';
 import type {AdminCommunityEvent,CommunityEventInput} from '@lumi/contracts';
-import {decodeAdminWorkbench} from '@lumi/contracts';
+import {decodeAdminWorkbench,decodeAdminHealthMetrics} from '@lumi/contracts';
 export class AdminError extends Error{constructor(readonly status:number){super(status===400?'请检查管理员账号及12至128字符密码。':status===401?'管理员账号或密码未通过验证。':status===403?'后台验证已过期或超出权限，请重试。':status===409?'该条待审已被处理或撤回，请刷新队列。':status===429?'尝试次数过多，请稍后再试。':'暂时无法连接后台服务，请重试。');}}
 const root='/api/admin/v1/auth/',api='/api/admin/v1/';
 let queue:Promise<unknown>=Promise.resolve();
@@ -150,3 +150,7 @@ import {decodeCatalogPublishInput,decodeCatalogPublicationState} from '@lumi/con
 import type {CatalogPublishInput} from '@lumi/contracts';
 export const readCatalogPublication=(login:string,id:string)=>locked(async()=>{try{const state=decodeCatalogPublicationState(await request('catalog-edit-publications/'+encodeURIComponent(id),{headers:{'X-Expected-Admin':login}},api));if(state.submissionId!==id)throw new AdminError(0);return state;}catch(e){throw e instanceof AdminError?e:new AdminError(0);}});
 export const publishCatalogEdit=(login:string,id:string,value:CatalogPublishInput)=>locked(async()=>{try{const input=decodeCatalogPublishInput(value),state=decodeCatalogPublicationState(await writeApi('catalog-edit-publications/'+encodeURIComponent(id)+'/publish',input,login)),p=state.publication;if(state.submissionId!==id||!p||p.version!==input.expectedVersion||p.baseRevisionNo!==input.baseRevisionNo||p.previousPublicationId!==input.expectedPublicationId||p.reason!==input.reason||p.publishedBy!==login)throw new AdminError(0);return state;}catch(e){throw e instanceof AdminError?e:new AdminError(0);}});
+export const readAdminHealthMetrics=(login:string,signal?:AbortSignal)=>locked(async()=>{
+  signal?.throwIfAborted();
+  return decodeAdminHealthMetrics(await request('metrics/health',{headers:{'X-Expected-Admin':login},signal},api));
+});

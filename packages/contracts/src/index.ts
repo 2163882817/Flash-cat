@@ -60,4 +60,5 @@ export * from './profile-reports.ts';
 export * from './community-events.ts';
 export * from './admin-workbench.ts';
 export * from './admin-users.ts';
+export * from './admin-metrics.ts';
 export * from './data-exports.ts';

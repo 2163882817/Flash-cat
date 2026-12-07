@@ -106,13 +106,13 @@ it('迁移不回填已有反馈，新标记从迁移后开始捕获',async()=>{
  const oldDb={query:old.query.bind(old),transaction:old.transaction.bind(old),close:async()=>{if(!oldClosed){oldClosed=true;await old.close();}}} as unknown as AuthDatabase;
  try{
   const migrations=(await readdir(root,{withFileTypes:true})).filter(v=>v.isDirectory()).map(v=>v.name).sort();
-  for(const dir of migrations.filter(name=>name<migration))await old.exec(await readFile(resolve(root,dir,'migration.sql'),'utf8'));
+  for(const dir of migrations.filter(name=>name!==migration))await old.exec(await readFile(resolve(root,dir,'migration.sql'),'utf8'));
   db=oldDb;const auth=new EmailAuthService(db,{async send(){throw Error('external mail forbidden');}},settings),posts=new PublicQuestionService(db,settings.sourceKey,settings.namespace),admin=new AdminAuthService(db,adminSettings);
   app=await createApiApplication(AppModule.configure({channel:'smtp',environment:'test'},auth,undefined,new BlockService(db,auth,settings.sourceKey,settings.namespace),new QuestionService(db,auth,settings.sourceKey,settings.namespace),undefined,posts,undefined,undefined,undefined,new CommentService(db,auth,posts,settings.sourceKey,settings.namespace),undefined,new QuestionResolutionService(db,auth,posts),new PostLikeService(db,auth,posts),new HelpfulService(db,auth,posts)));
   backend=await createApiApplication(AdminModule.configure(admin,undefined,new AdminPostReviewService(db,admin),undefined,undefined,new AdminCommentService(db,admin,posts,adminSettings.signingKey,adminSettings.namespace)),undefined,'api/admin/v1');
   csrf=(await app.inject({method:'GET',url:'/api/v1/auth/config'})).json().data.csrfToken;adminCsrf=(await backend.inject({method:'GET',url:'/api/admin/v1/auth/config'})).json().data.csrfToken;operator=await reviewer();
   const author=await account(),viewer=await account(),fresh=await account(),guide=await publishedPost(author,'GUIDE'),key=randomUUID();expect((await mark(viewer,'GUIDE',guide.id,0,key)).statusCode).toBe(200);
-  for(const dir of migrations.filter(name=>name>=migration))await old.exec(await readFile(resolve(root,dir,'migration.sql'),'utf8'));
+  await old.exec(await readFile(resolve(root,migration,'migration.sql'),'utf8'));
   expect(await helpfulFacts(guide.id)).toHaveLength(0);expect(await source('GUIDE',guide.id,viewer.id)).toMatchObject({event_id:null,marked_at:null,active:true});
   expect((await mark(viewer,'GUIDE',guide.id,0,key)).statusCode).toBe(200);expect(await helpfulFacts(guide.id)).toHaveLength(0);
   expect((await mark(fresh,'GUIDE',guide.id)).statusCode).toBe(200);expect(await helpfulFacts(guide.id)).toHaveLength(1);expect(await helpfulFacts(guide.id,true)).toHaveLength(1);

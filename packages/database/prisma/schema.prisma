@@ -103,9 +103,32 @@ model AccountDeletionRequest {
   requestedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("requested_at") @db.Timestamptz(6)
   withdrawUntil DateTime @map("withdraw_until") @db.Timestamptz(6)
   withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
   status String @default("PENDING") @db.VarChar(10)
   user User @relation(fields:[userId],references:[id],onDelete:Restrict)
   @@map("account_deletion_requests")
+}
+
+// Deletion ledger for backup-restore replay and personal data exports (20261207220000_account_erasure_and_exports).
+model AccountDeletionLedger {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @unique @map("user_id") @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  finalizedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("finalized_at") @db.Timestamptz(6)
+  replayedAt DateTime? @map("replayed_at") @db.Timestamptz(6)
+  summary Json @db.JsonB
+  @@map("account_deletion_ledger")
+}
+
+model UserDataExport {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  payloadJson Json @map("payload_json") @db.JsonB
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  downloadedAt DateTime? @map("downloaded_at") @db.Timestamptz(6)
+  @@index([userId, createdAt(sort: Desc)], map: "user_data_exports_owner")
+  @@map("user_data_exports")
 }
 
 // 登录身份：provider 当前为 email；同邮箱重复注册由服务层判定，接口不暴露注册状态。
@@ -233,6 +256,91 @@ model ProfileRevision {
   @@index([userId, status])
   @@index([status, createdAt])
   @@map("profile_revisions")
+}
+
+// Foreign keys, open-case uniqueness and immutable chains are owned by 20261207200000_profile_reports/migration.sql.
+model ProfilePublicationHide {
+  publicationId String @id @map("publication_id") @db.Uuid
+  targetUserId String @map("target_user_id") @db.Uuid
+  adminId String @map("admin_id") @db.Uuid
+  reason String @db.VarChar(500)
+  requestId String? @map("request_id") @db.VarChar(128)
+  hiddenAt DateTime @default(dbgenerated("clock_timestamp()")) @map("hidden_at") @db.Timestamptz(6)
+  @@map("profile_publication_hides")
+}
+
+model ProfileReportCase {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  targetUserId String @map("target_user_id") @db.Uuid
+  publicationId String @map("publication_id") @db.Uuid
+  version Int @default(1)
+  status String @default("SUBMITTED") @db.VarChar(16)
+  result String? @db.VarChar(500)
+  lastAdminId String? @map("last_admin_id") @db.Uuid
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+  @@unique([id, targetUserId, publicationId])
+  @@index([status, id], map: "profile_report_queue")
+  @@map("profile_report_cases")
+}
+
+model ProfileReport {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId String @map("case_id") @db.Uuid
+  targetUserId String @map("target_user_id") @db.Uuid
+  publicationId String @map("publication_id") @db.Uuid
+  reporterId String @map("reporter_id") @db.Uuid
+  reason String @db.VarChar(24)
+  details String @db.VarChar(1000)
+  evidence String @db.VarChar(1000)
+  requestHash String @map("request_hash") @db.VarChar(64)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  @@unique([reporterId, publicationId])
+  @@index([reporterId, id], map: "profile_reports_owner")
+  @@map("profile_reports")
+}
+
+model ProfileReportSubmissionKey {
+  reporterId String @map("reporter_id") @db.Uuid
+  key String @db.VarChar(128)
+  requestHash String @map("request_hash") @db.VarChar(64)
+  reportId String @map("report_id") @db.Uuid
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  @@id([reporterId, key])
+  @@map("profile_report_submission_keys")
+}
+
+model ProfileReportEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId String @map("case_id") @db.Uuid
+  version Int
+  fromState String @map("from_state") @db.VarChar(16)
+  toState String @map("to_state") @db.VarChar(16)
+  result String @db.VarChar(500)
+  adminId String @map("admin_id") @db.Uuid
+  requestId String? @map("request_id") @db.VarChar(128)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  @@unique([caseId, version])
+  @@map("profile_report_events")
+}
+
+// Foreign keys and immutable lift rules are owned by 20261207210000_user_sanctions/migration.sql.
+model UserSanction {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  kind String @db.VarChar(24)
+  permanent Boolean @default(false)
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+  reason String @db.VarChar(500)
+  createdByAdminId String @map("created_by_admin_id") @db.Uuid
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  liftedAt DateTime? @map("lifted_at") @db.Timestamptz(6)
+  liftedByAdminId String? @map("lifted_by_admin_id") @db.Uuid
+  liftReason String? @map("lift_reason") @db.VarChar(500)
+  requestId String? @map("request_id") @db.VarChar(128)
+  @@index([userId, kind, createdAt(sort: Desc)], map: "user_sanctions_user_active")
+  @@map("user_sanctions")
 }
 
 // 游戏自述资料：玩家自填，始终标注未验证；UID 为密文且默认私有（规格 §2.2、ADR-0004）。
@@ -1402,8 +1510,10 @@ model LineupRevision {
  originalRevisions LineupRevision[] @relation("LineupRevisionOriginal")
  submittedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("submitted_at") @db.Timestamptz(6)
  decision LineupReviewDecision?
+ hide LineupRevisionHide?
  @@unique([lineupId, revisionNo])
  @@unique([lineupId, draftVersion])
+ @@unique([id, lineupId, revisionNo], map: "lineup_revisions_id_lineup_revision_unique")
  @@map("lineup_revisions")
 }
 
@@ -1416,6 +1526,75 @@ model LineupReviewDecision {
  reason String
  decidedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("decided_at") @db.Timestamptz(6)
  @@map("lineup_review_decisions")
+}
+
+// Foreign keys, open-case uniqueness and immutable chains are owned by 20261207180000_lineup_reports/migration.sql.
+model LineupRevisionHide {
+ revisionId String @id @map("revision_id") @db.Uuid
+ revision LineupRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ adminId String @map("admin_id") @db.Uuid
+ reason String @db.VarChar(500)
+ requestId String? @map("request_id") @db.VarChar(128)
+ hiddenAt DateTime @default(dbgenerated("clock_timestamp()")) @map("hidden_at") @db.Timestamptz(6)
+ @@map("lineup_revision_hides")
+}
+
+model LineupReportCase {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ lineupId String @map("lineup_id") @db.Uuid
+ revisionId String @map("revision_id") @db.Uuid
+ revisionNo Int @map("revision_no")
+ version Int @default(1)
+ status String @default("SUBMITTED") @db.VarChar(16)
+ result String? @db.VarChar(500)
+ lastAdminId String? @map("last_admin_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@unique([id, lineupId, revisionId, revisionNo])
+ @@index([status, id], map: "lineup_report_queue")
+ @@map("lineup_report_cases")
+}
+
+model LineupReport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ lineupId String @map("lineup_id") @db.Uuid
+ revisionId String @map("revision_id") @db.Uuid
+ revisionNo Int @map("revision_no")
+ reporterId String @map("reporter_id") @db.Uuid
+ reason String @db.VarChar(24)
+ details String @db.VarChar(1000)
+ evidence String @db.VarChar(1000)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([reporterId, revisionId])
+ @@index([reporterId, id], map: "lineup_reports_owner")
+ @@map("lineup_reports")
+}
+
+model LineupReportSubmissionKey {
+ reporterId String @map("reporter_id") @db.Uuid
+ key String @db.VarChar(128)
+ requestHash String @map("request_hash") @db.VarChar(64)
+ reportId String @map("report_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@id([reporterId, key])
+ @@map("lineup_report_submission_keys")
+}
+
+model LineupReportEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ caseId String @map("case_id") @db.Uuid
+ version Int
+ fromState String @map("from_state") @db.VarChar(16)
+ toState String @map("to_state") @db.VarChar(16)
+ result String @db.VarChar(500)
+ adminId String @map("admin_id") @db.Uuid
+ requestId String? @map("request_id") @db.VarChar(128)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([caseId, version])
+ @@map("lineup_report_events")
 }
 
 model CommunityEvent {

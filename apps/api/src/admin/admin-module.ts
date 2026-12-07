@@ -65,13 +65,23 @@ import {AdminPostReviewService} from './admin-post-review.js';
  @Get()list(@Req()r:FastifyRequest,@Query()query:Record<string,unknown>){return this.service.list(r.headers.cookie,r.headers['x-expected-admin'],query);}
  @Post(':id/decide')@HttpCode(200)decide(@Req()r:FastifyRequest,@Param('id')id:string,@Body()body:unknown){this.service.guard(r.headers.origin,r.headers['x-csrf-token'],r.headers.cookie);return this.service.decide(r.headers.cookie,r.headers['x-expected-admin'],id,body,r.id);}
 }
+@Controller('lineup-report-cases')class LineupReportCaseController {
+ constructor(@Inject(AdminLineupReportService)private readonly service:AdminLineupReportService){}
+ @Get()list(@Req()r:FastifyRequest,@Query()query:Record<string,unknown>){return this.service.list(r.headers.cookie,r.headers['x-expected-admin'],query);}
+ @Post(':id/decide')@HttpCode(200)decide(@Req()r:FastifyRequest,@Param('id')id:string,@Body()body:unknown){this.service.guard(r.headers.origin,r.headers['x-csrf-token'],r.headers.cookie);return this.service.decide(r.headers.cookie,r.headers['x-expected-admin'],id,body,r.id);}
+}
+@Controller('profile-report-cases')class ProfileReportCaseController {
+ constructor(@Inject(AdminProfileReportService)private readonly service:AdminProfileReportService){}
+ @Get()list(@Req()r:FastifyRequest,@Query()query:Record<string,unknown>){return this.service.list(r.headers.cookie,r.headers['x-expected-admin'],query);}
+ @Post(':id/decide')@HttpCode(200)decide(@Req()r:FastifyRequest,@Param('id')id:string,@Body()body:unknown){this.service.guard(r.headers.origin,r.headers['x-csrf-token'],r.headers.cookie);return this.service.decide(r.headers.cookie,r.headers['x-expected-admin'],id,body,r.id);}
+}
 @Controller('comment-appeals')class CommentAppealReviewController {
  constructor(@Inject(AdminCommentAppealService)private readonly service:AdminCommentAppealService){}
  @Get(':id/images/:position')async image(@Req()r:FastifyRequest,@Param('id')id:string,@Param('position')position:string,@Res()reply:FastifyReply){const bytes=await this.service.image(r.headers.cookie,r.headers['x-expected-admin'],id,position);return reply.type('image/webp').header('Content-Security-Policy',"default-src 'none'; sandbox").send(bytes);}
  @Get()list(@Req()r:FastifyRequest,@Query()query:Record<string,unknown>){return this.service.list(r.headers.cookie,r.headers['x-expected-admin'],query);}
  @Post(':id/decide')@HttpCode(200)decide(@Req()r:FastifyRequest,@Param('id')id:string,@Body()body:unknown){this.service.guard(r.headers.origin,r.headers['x-csrf-token'],r.headers.cookie);return this.service.decide(r.headers.cookie,r.headers['x-expected-admin'],id,body,r.id);}
 }
-@Module({})export class AdminModule{static configure(service?:AdminAuthService,reviews?:AdminProfileReviewService,posts?:AdminPostReviewService,reports?:AdminReportService,recommendations?:AdminRecommendationService,comments?:AdminCommentService,commentReports?:AdminCommentReportService,appeals?:AdminCommentAppealService,catalog?:AdminCatalogService,catalogReviews?:AdminCatalogReviewService,catalogCorrections?:AdminCatalogCorrectionService,lineupReviews?:AdminLineupReviewService):DynamicModule{
+@Module({})export class AdminModule{static configure(service?:AdminAuthService,reviews?:AdminProfileReviewService,posts?:AdminPostReviewService,reports?:AdminReportService,recommendations?:AdminRecommendationService,comments?:AdminCommentService,commentReports?:AdminCommentReportService,appeals?:AdminCommentAppealService,catalog?:AdminCatalogService,catalogReviews?:AdminCatalogReviewService,catalogCorrections?:AdminCatalogCorrectionService,lineupReviews?:AdminLineupReviewService,lineupReports?:AdminLineupReportService,profileReports?:AdminProfileReportService,users?:AdminUserService):DynamicModule{
   const controllers=service&&reviews?[AdminController,ProfileReviewController,AdminHealthController]:service?[AdminController,AdminHealthController]:[DisabledAdminController,AdminHealthController];
   const queues:AdminWorkbenchQueue[]=['endedEvents'];
   if(reviews)queues.push('profileReviews');
@@ -79,15 +89,20 @@ import {AdminPostReviewService} from './admin-post-review.js';
   if(reports)queues.push('postReports');
   if(comments)queues.push('commentReviews','interactionNotificationFailures');
   if(commentReports)queues.push('commentReports');
+  if(lineupReports)queues.push('lineupReports');
+  if(profileReports)queues.push('profileReports');
   if(appeals)queues.push('commentAppeals');
   if(catalog&&catalogReviews)queues.push('catalogReviews');
   if(catalog&&catalogCorrections)queues.push('catalogCorrections');
   if(lineupReviews)queues.push('lineupReviews');
-  return {module:AdminModule,imports:[AdminWorkbenchModule.configure(service,queues),AdminCommunityEventModule.configure(service),AdminLineupReviewModule.configure(service?lineupReviews:undefined),AdminCatalogModule.configure(service?catalog:undefined,service&&catalog?new AdminCatalogEditService(service):undefined,service&&catalog?catalogReviews:undefined,service&&catalog?new AdminCatalogPublicationService(service):undefined,service&&catalog?catalogCorrections:undefined)],controllers:[...controllers,...service&&posts?[PostReviewController]:[],...service&&reports?[ReportController]:[],...service&&recommendations?[RecommendationController]:[],...service&&comments?[CommentReviewController]:[],...service&&commentReports?[CommentReportCaseController]:[],...service&&appeals?[CommentAppealReviewController]:[]],providers:[...service?[{provide:AdminAuthService,useValue:service}]:[],...reviews?[{provide:AdminProfileReviewService,useValue:reviews}]:[],...posts?[{provide:AdminPostReviewService,useValue:posts}]:[],...reports?[{provide:AdminReportService,useValue:reports}]:[],...recommendations?[{provide:AdminRecommendationService,useValue:recommendations}]:[],...comments?[{provide:AdminCommentService,useValue:comments}]:[],...commentReports?[{provide:AdminCommentReportService,useValue:commentReports}]:[],...appeals?[{provide:AdminCommentAppealService,useValue:appeals}]:[]]};
+  return {module:AdminModule,imports:[AdminWorkbenchModule.configure(service,queues),AdminUsersModule.configure(service?users:undefined),AdminCommunityEventModule.configure(service),AdminLineupReviewModule.configure(service?lineupReviews:undefined),AdminCatalogModule.configure(service?catalog:undefined,service&&catalog?new AdminCatalogEditService(service):undefined,service&&catalog?catalogReviews:undefined,service&&catalog?new AdminCatalogPublicationService(service):undefined,service&&catalog?catalogCorrections:undefined)],controllers:[...controllers,...service&&posts?[PostReviewController]:[],...service&&reports?[ReportController]:[],...service&&recommendations?[RecommendationController]:[],...service&&comments?[CommentReviewController]:[],...service&&commentReports?[CommentReportCaseController]:[],...service&&lineupReports?[LineupReportCaseController]:[],...service&&profileReports?[ProfileReportCaseController]:[],...service&&appeals?[CommentAppealReviewController]:[]],providers:[...service?[{provide:AdminAuthService,useValue:service}]:[],...reviews?[{provide:AdminProfileReviewService,useValue:reviews}]:[],...posts?[{provide:AdminPostReviewService,useValue:posts}]:[],...reports?[{provide:AdminReportService,useValue:reports}]:[],...recommendations?[{provide:AdminRecommendationService,useValue:recommendations}]:[],...comments?[{provide:AdminCommentService,useValue:comments}]:[],...commentReports?[{provide:AdminCommentReportService,useValue:commentReports}]:[],...lineupReports?[{provide:AdminLineupReportService,useValue:lineupReports}]:[],...profileReports?[{provide:AdminProfileReportService,useValue:profileReports}]:[],...appeals?[{provide:AdminCommentAppealService,useValue:appeals}]:[]]};
 }}
 import {AdminRecommendationService} from './admin-recommendation.js';
 import {AdminCommentService} from './admin-comments.js';
 import {AdminCommentReportService} from './admin-comment-reports.js';
+import {AdminLineupReportService} from './admin-lineup-reports.js';
+import {AdminProfileReportService} from './admin-profile-reports.js';
+import {AdminUsersModule, AdminUserService} from './admin-users.js';
 import {AdminCommentAppealService} from './admin-comment-appeals.js';
 
 import {AdminCatalogModule} from './admin-catalog.module.js';

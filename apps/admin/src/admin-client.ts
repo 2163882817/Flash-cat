@@ -1,4 +1,4 @@
-import {decodeAdminCommentReportPage,decodeAdminCommentReportCase} from '@lumi/contracts';
+import {decodeAdminCommentReportPage,decodeAdminCommentReportCase,decodeAdminLineupReportPage,decodeAdminLineupReportCase,decodeAdminProfileReportPage,decodeAdminProfileReportCase,decodeAdminUserPage,decodeAdminUserSummary} from '@lumi/contracts';
 import {decodeAdminAuditPage,decodeAdminIdentity,decodeProfileReviewPage,decodePostReviewItem,decodePostReviewPage,decodeAdminReportPage,decodeAdminReportCase} from '@lumi/contracts';
 import type {AdminIdentity,PostReviewAction,PostReviewState} from '@lumi/contracts';
 import type {LineupReviewItem, LineupSubmission} from '@lumi/contracts';
@@ -122,6 +122,20 @@ export const readCatalogHistory=(login:string,id:string,cursor?:string)=>locked(
 
 export const readCommentReportCases=(state:string,login:string,cursor?:string)=>locked(async()=>decodeAdminCommentReportPage(await request('comment-report-cases?'+new URLSearchParams({state,...cursor?{cursor}:{}}),{headers:{'X-Expected-Admin':login}},api)));
 export const decideCommentReportCase=(id:string,input:unknown,login:string)=>locked(async()=>decodeAdminCommentReportCase(await writeApi('comment-report-cases/'+encodeURIComponent(id)+'/decide',input,login)));
+export const readLineupReportCases=(state:string,login:string,cursor?:string)=>locked(async()=>decodeAdminLineupReportPage(await request('lineup-report-cases?'+new URLSearchParams({state,...cursor?{cursor}:{}}),{headers:{'X-Expected-Admin':login}},api)));
+export const decideLineupReportCase=(id:string,input:unknown,login:string)=>locked(async()=>decodeAdminLineupReportCase(await writeApi('lineup-report-cases/'+encodeURIComponent(id)+'/decide',input,login)));
+export const readProfileReportCases=(state:string,login:string,cursor?:string)=>locked(async()=>decodeAdminProfileReportPage(await request('profile-report-cases?'+new URLSearchParams({state,...cursor?{cursor}:{}}),{headers:{'X-Expected-Admin':login}},api)));
+export const decideProfileReportCase=(id:string,input:unknown,login:string)=>locked(async()=>decodeAdminProfileReportCase(await writeApi('profile-report-cases/'+encodeURIComponent(id)+'/decide',input,login)));
+export const readAdminUsers=(login:string,options:{q?:string;status?:string;cursor?:string}={})=>locked(async()=>{
+  const params=new URLSearchParams();
+  if(options.q)params.set('q',options.q);
+  if(options.status)params.set('status',options.status);
+  if(options.cursor)params.set('cursor',options.cursor);
+  const query=params.toString();
+  return decodeAdminUserPage(await request('users'+(query?'?'+query:''),{headers:{'X-Expected-Admin':login}},api));
+});
+export const applyUserSanction=(userId:string,input:unknown,login:string)=>locked(async()=>decodeAdminUserSummary(await writeApi('users/'+encodeURIComponent(userId)+'/sanctions',input,login)));
+export const liftUserSanction=(userId:string,sanctionId:string,input:unknown,login:string)=>locked(async()=>decodeAdminUserSummary(await writeApi('users/'+encodeURIComponent(userId)+'/sanctions/'+encodeURIComponent(sanctionId)+'/lift',input,login)));
 import {decodeCatalogEditInput,decodeCatalogEditState,decodeCatalogEditSubmission} from '@lumi/contracts';
 import type {CatalogEditInput} from '@lumi/contracts';
 export const readCatalogEditState=(login:string,id:string)=>locked(async()=>{try{const state=decodeCatalogEditState(await request('catalog/'+encodeURIComponent(id)+'/edits',{headers:{'X-Expected-Admin':login}},api));if(state.latest&&state.latest.entryId!==id)throw new AdminError(0);return state;}catch(e){throw e instanceof AdminError?e:new AdminError(0);}});

@@ -15,7 +15,7 @@ const equal=(a:string,b:string)=>a.length===b.length&&timingSafeEqual(Buffer.fro
 type Account={id:string;user_id:string;login_name:string;password_hash:string;credential_version:number;enabled:boolean};
 type Session={id:string;admin_id:string;token_hash:string;credential_version:number;created_at:Date;expires_at:Date;last_seen_at:Date;password_verified_at:Date;revoked_at:Date|null};
 type AdminContext={account:Account;session:Session;roles:AdminRole[];time:Date};
-export type AdminPermission='OWN_AUDIT'|'MODERATE_BOARD'|'REVIEW_PROFILE'|'REVIEW_POSTS'|'MANAGE_ADMINS'|'MANAGE_RECOMMENDATION'|'MANAGE_EVENTS'|'READ_CATALOG'|'EDIT_CATALOG'|'REVIEW_CATALOG'|'PUBLISH_CATALOG';
+export type AdminPermission='OWN_AUDIT'|'MODERATE_BOARD'|'REVIEW_PROFILE'|'REVIEW_POSTS'|'MANAGE_USERS'|'LIFT_PERMANENT_SANCTION'|'MANAGE_ADMINS'|'MANAGE_RECOMMENDATION'|'MANAGE_EVENTS'|'READ_CATALOG'|'EDIT_CATALOG'|'REVIEW_CATALOG'|'PUBLISH_CATALOG';
 async function roles(tx:DatabaseSqlClient,userId:string):Promise<AdminRole[]>{
   const result=await tx.query(`SELECT r.code,g.scope,g.board_id AS "boardId",b.name AS "boardName" FROM user_roles g
     JOIN roles r ON r.id=g.role_id JOIN users u ON u.id=g.user_id LEFT JOIN boards b ON b.id=g.board_id
@@ -121,7 +121,8 @@ export class AdminAuthService{
   async #permission(tx:DatabaseSqlClient,raw:string|null,permission:AdminPermission,boardId?:string,requestId?:string){
       const current=await this.#current(tx,raw);if(!current)return null;
       const global=(codes:string[])=>current.roles.some(role=>role.scope==='GLOBAL'&&codes.includes(role.code));
-      const allowed=permission==='OWN_AUDIT'||(permission==='READ_CATALOG'||permission==='EDIT_CATALOG'||permission==='REVIEW_CATALOG'||permission==='PUBLISH_CATALOG')&&global(['DATA_EDITOR','SUPER_ADMIN'])||(permission==='MANAGE_RECOMMENDATION'||permission==='MANAGE_EVENTS')&&global(['OPERATOR','SUPER_ADMIN'])||permission==='REVIEW_POSTS'&&global(['OPERATOR','SUPER_ADMIN'])||permission==='REVIEW_PROFILE'&&global(['DATA_EDITOR','OPERATOR','SUPER_ADMIN'])||permission==='MODERATE_BOARD'&&(global(['OPERATOR','SUPER_ADMIN'])||current.roles.some(role=>role.code==='BOARD_MODERATOR'&&role.boardId===boardId))||permission==='MANAGE_ADMINS'&&global(['SUPER_ADMIN'])&&current.time.getTime()<new Date(current.session.password_verified_at).getTime()+5*60*1000;
+      const freshPassword=current.time.getTime()<new Date(current.session.password_verified_at).getTime()+5*60*1000;
+      const allowed=permission==='OWN_AUDIT'||(permission==='READ_CATALOG'||permission==='EDIT_CATALOG'||permission==='REVIEW_CATALOG'||permission==='PUBLISH_CATALOG')&&global(['DATA_EDITOR','SUPER_ADMIN'])||(permission==='MANAGE_RECOMMENDATION'||permission==='MANAGE_EVENTS'||permission==='MANAGE_USERS')&&global(['OPERATOR','SUPER_ADMIN'])||permission==='LIFT_PERMANENT_SANCTION'&&global(['OPERATOR','SUPER_ADMIN'])&&freshPassword||permission==='REVIEW_POSTS'&&global(['OPERATOR','SUPER_ADMIN'])||permission==='REVIEW_PROFILE'&&global(['DATA_EDITOR','OPERATOR','SUPER_ADMIN'])||permission==='MODERATE_BOARD'&&(global(['OPERATOR','SUPER_ADMIN'])||current.roles.some(role=>role.code==='BOARD_MODERATOR'&&role.boardId===boardId))||permission==='MANAGE_ADMINS'&&global(['SUPER_ADMIN'])&&freshPassword;
       if(!allowed){await audit(tx,current.account.id,current.account.user_id,'ADMIN_ACCESS_DENIED','DENIED','操作超出角色范围或需重新验证密码',requestId);return false;}
       await tx.query('UPDATE admin_sessions SET last_seen_at=greatest(last_seen_at,$1) WHERE id=$2',[current.time,current.session.id]);return {adminId:current.account.id,userId:current.account.user_id,roles:current.roles};
   }

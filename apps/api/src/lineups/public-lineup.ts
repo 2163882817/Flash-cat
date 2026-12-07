@@ -75,6 +75,7 @@ export class PublicLineupService {
       ${roots} ${current}
       JOIN lineup_revisions r ON r.lineup_id=l.id AND r.id=COALESCE($2::uuid,head.id)
       JOIN lineup_review_decisions d ON d.revision_id=r.id AND d.state='APPROVED'
+      AND NOT EXISTS(SELECT 1 FROM lineup_revision_hides h WHERE h.revision_id=r.id)
       JOIN gameplay_rulesets g ON g.id=r.ruleset_id WHERE l.id=$1`, [id, revision]);
     const row = result.rows[0] as DetailRow | undefined;
     if (!row) return fail(404);

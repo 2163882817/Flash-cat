@@ -47,7 +47,7 @@ function DeletionForm({restore,onDeleted,onRestored}:{restore:boolean;onDeleted:
   if(restored)return <div className="deletion-feedback" role="status"><h2>注销申请已撤回</h2><p>账号已恢复使用，之前的登录仍然失效，请用原邮箱重新登录。</p><Link className="button primary" to="/login">前往邮箱登录</Link></div>;
   return <>
     <p className="auth-intro">{restore?'验证申请注销时使用的邮箱。只有在7天撤回窗口内，才能恢复账号；恢复后需要重新登录。':'提交后立即退出所有设备，账号暂不可用，公开主页停止展示。7天内可通过原邮箱撤回，原有登录不会恢复。'}</p>
-    {!restore&&<div className="deletion-explanation"><h2>提交前请确认</h2><ul><li>停用期间只能验证邮箱撤回注销，不能正常登录或操作社区。</li><li>账号通知将暂停，本机私人缓存会清理；本机草稿仍按原账号保留。</li><li>当前提供停用与7天撤回，最终数据删除清理尚未开放；超过窗口将不能在此自行恢复。</li></ul></div>}
+    {!restore&&<div className="deletion-explanation"><h2>提交前请确认</h2><ul><li>停用期间只能验证邮箱撤回注销，不能正常登录或操作社区。</li><li>账号通知与活动提醒将暂停，本机私人缓存会清理；本机草稿仍按原账号保留。</li><li>超过 7 天撤回窗口后，系统将执行最终清理：撤回公开帖子、下线公开资料、评论保留无身份占位并记入删除清单（备份恢复后仍会重放清理）。如需留存记录，请先<Link to="/settings/export">导出个人数据副本</Link>。</li></ul></div>}
     <form className="auth-form" onSubmit={event=>{event.preventDefault();void submit();}}>
       <label htmlFor="deletion-email">{restore?'原账号邮箱':'当前账号邮箱'}</label><input id="deletion-email" type="email" autoComplete="email" maxLength={254} required disabled={busy} value={email} onChange={event=>{setEmail(event.target.value);setCode('');setChallenge(null);setError('');setNotice('');}}/>
       <label htmlFor="deletion-code">六位邮箱验证码</label><div className="auth-code-row"><input id="deletion-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={busy} value={code} onChange={event=>setCode(event.target.value.replace(/\D/g,''))}/><button type="button" className="button secondary" disabled={busy||!validEmail||seconds>0} onClick={()=>void send()}>{seconds>0?`${seconds}秒后重发`:'获取验证码'}</button></div>

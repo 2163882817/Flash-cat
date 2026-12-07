@@ -20,6 +20,8 @@ const queues:Record<AdminWorkbenchQueue,{scope:'profile'|'operations'|'catalog';
     WHERE d.revision_id IS NULL AND ${active}`},
   postReports:{scope:'operations',source:`post_report_cases WHERE ${openCases}`},
   commentReports:{scope:'operations',source:`comment_report_cases WHERE ${openCases}`},
+  lineupReports:{scope:'operations',source:`lineup_report_cases WHERE ${openCases}`},
+  profileReports:{scope:'operations',source:`profile_report_cases WHERE ${openCases}`},
   commentAppeals:{scope:'operations',source:`comment_appeals WHERE ${openCases}`},
   catalogReviews:{scope:'catalog',source:`catalog_edit_submissions s
     WHERE s.version=(SELECT max(latest.version) FROM catalog_edit_submissions latest WHERE latest.entry_id=s.entry_id)

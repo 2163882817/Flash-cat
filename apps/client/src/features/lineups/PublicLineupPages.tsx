@@ -102,6 +102,7 @@ function Share({item}: {item: PublicLineupDetail}) {
         try { await navigator.clipboard.writeText(url); setCopied(true); }
         catch { setManual(true); }
       }}>复制此版本链接</button>
+      <Link className="button secondary" to={`/lineups/${encodeURIComponent(item.id)}/report?revision=${encodeURIComponent(item.revisionId)}`}>举报此版本</Link>
       {copied && <span role="status">固定版本链接已复制。</span>}
     </div>
     {manual && <label className="lineup-share-field">固定版本链接

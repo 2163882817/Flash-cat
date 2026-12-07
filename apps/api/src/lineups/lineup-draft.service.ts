@@ -174,6 +174,7 @@ export class LineupDraftService {
       }
       await this.#checkNew(tx, owner, id);
       const found = await tx.query(`${lineupReviewSelect} WHERE l.id=$1 AND r.id=$2 AND d.state='APPROVED'
+        AND NOT EXISTS(SELECT 1 FROM lineup_revision_hides h WHERE h.revision_id=r.id)
         AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=$3 AND b.blocked_id=l.author_id)
           OR (b.blocked_id=$3 AND b.blocker_id=l.author_id))`, [lineup, revision, owner]);
       const source = found.rows[0] as LineupReviewRow | undefined;

@@ -31,9 +31,13 @@
     "dev:worker": "pnpm --filter @lumi/worker dev",
     "search:index:init": "node scripts/search-index.mjs init",
     "search:index:rebuild": "node scripts/search-index.mjs rebuild",
-    "search:index:status": "node scripts/search-index.mjs status"
+    "search:index:status": "node scripts/search-index.mjs status",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:ui": "playwright test --ui"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "cheerio": "1.2.0"
   }
 }

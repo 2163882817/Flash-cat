@@ -60,6 +60,10 @@ apps/mobile/android/app/src/main/assets/public/
 apps/mobile/android/app/src/main/assets/capacitor.config.json
 apps/mobile/android/app/src/main/assets/capacitor.plugins.json
 apps/mobile/android/capacitor-cordova-android-plugins/
+# Playwright outputs
+playwright-report/
+test-results/
+
 # Editor and operating-system files
 .idea/
 .vscode/

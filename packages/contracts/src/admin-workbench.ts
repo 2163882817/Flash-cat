@@ -2,7 +2,7 @@ import {ContractValidationError,decodeUtcTimestamp} from './core.ts';
 
 export const ADMIN_WORKBENCH_QUEUES=[
   'postReviews','commentReviews','profileReviews','lineupReviews',
-  'postReports','commentReports','commentAppeals','catalogReviews','catalogCorrections','endedEvents',
+  'postReports','commentReports','lineupReports','profileReports','commentAppeals','catalogReviews','catalogCorrections','endedEvents',
   'publicationFailures','interactionNotificationFailures','searchFailures',
 ] as const;
 

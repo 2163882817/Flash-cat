@@ -13,7 +13,8 @@ export const publicCatalogFrom=`FROM catalog_entries e JOIN catalog_publications
  JOIN catalog_edit_submissions s ON s.id=p.submission_id AND s.entry_id=e.id
  JOIN catalog_revisions r ON r.entry_id=e.id AND r.revision_no=s.base_revision_no`;
 
-export const approvedLineupFrom = `FROM lineup_revisions r JOIN lineup_review_decisions d ON d.revision_id=r.id AND d.state='APPROVED'`;
+export const approvedLineupFrom = `FROM lineup_revisions r JOIN lineup_review_decisions d ON d.revision_id=r.id AND d.state='APPROVED'
+  AND NOT EXISTS(SELECT 1 FROM lineup_revision_hides h WHERE h.revision_id=r.id)`;
 export const publicLineupRoots = `FROM lineups l JOIN users u ON u.id=l.author_id AND u.status='ACTIVE' AND u.deleted_at IS NULL`;
 export const currentPublicLineup = `JOIN LATERAL (SELECT r.*, d.decided_at AS published_at ${approvedLineupFrom}
   WHERE r.lineup_id=l.id ORDER BY r.revision_no DESC LIMIT 1) head ON true`;

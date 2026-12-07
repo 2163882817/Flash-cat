@@ -67,6 +67,8 @@ export class CommentService {
    await tx.query('DELETE FROM comment_submission_keys WHERE author_id=$1 AND key=$2 AND expires_at<=clock_timestamp()',[owner,key]);
    const old=await tx.query('SELECT request_hash,comment_id FROM comment_submission_keys WHERE author_id=$1 AND key=$2',[owner,key]);
    if(old.rows.length){const saved=old.rows[0] as {request_hash:string;comment_id:string};if(saved.request_hash!==hash)return fail(409);return commentDto((await tx.query(commentSelect+' WHERE c.id=$1',[saved.comment_id])).rows[0] as CommentRow,'own');}
+   const restricted=await tx.query("SELECT id FROM user_sanctions WHERE user_id=$1 AND kind IN ('MUTE','RESTRICT_INTERACTION') AND lifted_at IS NULL AND (permanent OR expires_at>clock_timestamp()) LIMIT 1",[owner]);
+   if(restricted.rows.length)return fail(403);
    const post=await tx.query('SELECT author_id FROM posts WHERE id=$1',[postId]);let rootId:string|null=null;
    const targets=[(post.rows[0] as {author_id:string}).author_id];
    if(input.parentId){

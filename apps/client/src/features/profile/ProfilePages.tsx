@@ -105,12 +105,13 @@ export function PublicProfilePage(){
   return <PublicProfile key={userId} userId={userId??''}/>;
 }
 function PublicProfile({userId}:{userId:string}){
+  const {user}=useAccount();
   const [data,setData]=useState<PublicProfileDto|null>(null),[error,setError]=useState(''),[unavailable,setUnavailable]=useState(false),[busy,setBusy]=useState(true),[attempt,setAttempt]=useState(0);
   useEffect(()=>{let active=true;setBusy(true);setData(null);setError('');setUnavailable(false);
     readPublicProfile(userId).then(value=>{if(active)setData(value);}).catch(e=>{if(active){if(e instanceof ProfileReadError&&e.status===404)setUnavailable(true);else setError('暂时无法读取资料，请稍后重试。');}}).finally(()=>{if(active)setBusy(false);});
     return()=>{active=false;};
   },[userId,attempt]);
   return <section className="surface account-page" aria-labelledby="public-profile-title"><Link className="account-back" to="/"><ArrowLeft size={15}/>返回营地</Link><div className="account-heading"><h1 id="public-profile-title">玩家资料</h1></div>
-    {busy?<p role="status" className="account-state">正在读取玩家资料…</p>:unavailable?<div className="account-state"><h2>这份资料暂不可用</h2><p>可以返回营地，继续浏览公开内容。</p><Link className="button secondary" to="/">返回营地</Link></div>:error?<div className="account-state"><p role="alert">{error}</p><button className="button secondary" onClick={()=>setAttempt(value=>value+1)}>重试</button></div>:data?<><ProfileFields profile={data} owner={data.userId}/><FollowControl userId={data.userId}/><ProfileBlockControl userId={data.userId} nickname={data.nickname}/></>:null}
+    {busy?<p role="status" className="account-state">正在读取玩家资料…</p>:unavailable?<div className="account-state"><h2>这份资料暂不可用</h2><p>可以返回营地，继续浏览公开内容。</p><Link className="button secondary" to="/">返回营地</Link></div>:error?<div className="account-state"><p role="alert">{error}</p><button className="button secondary" onClick={()=>setAttempt(value=>value+1)}>重试</button></div>:data?<><ProfileFields profile={data} owner={data.userId}/><FollowControl userId={data.userId}/><ProfileBlockControl userId={data.userId} nickname={data.nickname}/>{user?.id!==data.userId&&<p><Link className="button secondary" to={'/users/'+encodeURIComponent(data.userId)+'/report'}>举报该主页</Link></p>}</>:null}
   </section>;
 }

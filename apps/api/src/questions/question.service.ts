@@ -51,6 +51,8 @@ export class QuestionService{
         const saved=previous.rows[0] as {request_hash:string;post_id:string};if(saved.request_hash!==hash)return fail(409);
         const result=await tx.query(select+' AND p.id=$2',[owner,saved.post_id]);if(!result.rows.length)return fail(404);return dto(result.rows[0] as Row);
       }
+      const muted=await tx.query("SELECT id FROM user_sanctions WHERE user_id=$1 AND kind='MUTE' AND lifted_at IS NULL AND (permanent OR expires_at>clock_timestamp()) LIMIT 1",[owner]);
+      if(muted.rows.length)return fail(403);
       const id=randomUUID();
       await validateRevisionTaxonomy(tx,input);
       await this.validateCatalog(tx,input);

@@ -1,0 +1,17 @@
+{
+  "name": "噜咪营地",
+  "short_name": "噜咪营地",
+  "description": "属于《闪耀吧！噜咪》玩家的社区空间：查资料、聊阵容、看活动、晒家园。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f2f1f8",
+  "theme_color": "#f2f1f8",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

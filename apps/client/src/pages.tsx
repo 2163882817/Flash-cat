@@ -12,6 +12,8 @@ import { LineupEditor } from './features/lineups/LineupEditor';
 import { PublishedLineupList, PublicLineupView } from './features/lineups/PublicLineupPages';
 import { decodeObjectId } from '@lumi/contracts';
 import { dateLabel, searchPosts } from './lib/camp';
+import { useAccount } from './features/auth/AccountContext';
+import { resolveAdminEntryUrl } from './lib/admin-entry';
 
 export {WikiLumiList as LumiList,WikiLumiDetail as LumiDetail,WikiLumiList,WikiLumiDetail} from './features/catalog/CatalogPages';
 
@@ -68,7 +70,7 @@ export function Discover() {
   return <><PageHeading title="今天，想去哪儿逛逛？" description="找到喜欢的伙伴，也找到喜欢同样事物的人。" /><div className="discover-grid">{[
     { title: '噜咪资料', text: '认识熟悉的伙伴，收藏下一次想了解的噜咪。', href: '/lumis', pet: 'jelly' as const, icon: BookOpen },
     { title: '阵容交流', text: '从已有伙伴出发，交换自己的培养与配队思路。', href: '/lineups', pet: 'shark' as const, icon: Compass },
-    { title: '游戏活动', text: '查看正在进行、即将开始和已结束的活动。', href: '/events', pet: 'fire' as const, icon: CalendarDays },
+    { title: '游戏活动', text: '实时同步 B 站游戏中心活动与兑换码，按进行中、即将开始、已结束与兑换码分类。', href: '/events', pet: 'fire' as const, icon: CalendarDays },
     { title: '家园灵感', text: '收藏那些让人想多待一会儿的小小角落。', href: '/?type=home', pet: 'leaf' as const, icon: House },
   ].map(item => <Link className="surface discover-card" to={item.href} key={item.href}><item.icon size={25} /><h2>{item.title}</h2><p>{item.text}</p><PetArt id={item.pet} /><span className="text-link">去逛逛<ArrowRight size={17} /></span></Link>)}</div><section className="surface prompt-strip"><div><h2>有新的发现，或者一个小问题？</h2><p>你的日常，也许正是另一位玩家需要的灵感。</p></div><button className="button primary" onClick={() => compose()}><Pencil size={17} />分享新发现</button></section></>;
 }
@@ -99,7 +101,9 @@ export function EventTopics() {
 }
 
 export function About() {
-  return <article className="surface article-panel about-page"><ShieldCheck className="about-symbol" size={35} /><h1>在营地，温柔相遇</h1><p className="detail-lead">这里是《闪耀吧！噜咪》玩家的交流空间。一起查资料、交换养成经验，也给休闲和喜欢留下位置。</p><h2>友善交流，尊重不同玩法</h2><p>表达观点时说明版本、玩法与培养条件，不以消费或进度衡量其他玩家。拒绝人身攻击、诈骗、账号交易与隐私曝光。</p><h2>记录来源，尊重原作</h2><p>页面的宠物与主视觉使用游戏官网和 BWIKI 原图，未使用 AI 重新绘制。社区为独立玩家项目，不代表游戏官方。</p><div className="about-links"><a href="https://game.bilibili.com/lumi/" target="_blank" rel="noreferrer">游戏官网<ExternalLink size={14} /></a><a href="https://wiki.biligame.com/lumi/噜咪图鉴" target="_blank" rel="noreferrer">BWIKI 噜咪图鉴<ExternalLink size={14} /></a></div><h2>举报、投诉与隐私联系</h2><p>帖子、评论、公开阵容与玩家主页均支持站内举报并保留个人处理回执；资料事实误差请优先使用条目页的纠错入口。</p><p>内测运营响应目标为高风险举报 2 小时内响应、一般举报 24 小时内首响；人工服务时段为北京时间每日 09:00—22:00，非服务时段的高风险隐私泄露案件优先隐藏并转值班管理员升级复核（内测阶段尚未建立全天候值班团队）。</p><p>如需查看个人举报处理回执、申请个人数据副本导出或提交账号注销，可直接使用下方站内入口：</p><div className="about-links"><Link to="/me/reports">我的举报回执</Link><Link to="/settings/export">个人数据副本导出</Link><Link to="/settings/deletion">账号注销与撤回</Link></div><h2>关于当前体验</h2><p>社区支持登录后的服务端发布、审核、举报与跨设备云草稿；本机演示内容仅保存在当前浏览器，不会发送给其他玩家。</p><p>图鉴资料与原图从 BWIKI 同步，项目打开时每日检查更新。当前未接入游戏账号互通。</p><Link to="/" className="button primary">回到营地<ArrowRight size={16} /></Link></article>;
+  const { user } = useAccount();
+  const adminUrl = user ? resolveAdminEntryUrl({ configuredUrl: import.meta.env.VITE_ADMIN_URL, isDev: import.meta.env.DEV }) : null;
+  return <article className="surface article-panel about-page"><ShieldCheck className="about-symbol" size={35} /><h1>在营地，温柔相遇</h1><p className="detail-lead">这里是《闪耀吧！噜咪》玩家的交流空间。一起查资料、交换养成经验，也给休闲和喜欢留下位置。</p><h2>友善交流，尊重不同玩法</h2><p>表达观点时说明版本、玩法与培养条件，不以消费或进度衡量其他玩家。拒绝人身攻击、诈骗、账号交易与隐私曝光。</p><h2>记录来源，尊重原作</h2><p>页面的宠物与主视觉使用游戏官网和 BWIKI 原图，未使用 AI 重新绘制。社区为独立玩家项目，不代表游戏官方。</p><div className="about-links"><a href="https://game.bilibili.com/lumi/" target="_blank" rel="noreferrer">游戏官网<ExternalLink size={14} /></a><a href="https://wiki.biligame.com/lumi/噜咪图鉴" target="_blank" rel="noreferrer">BWIKI 噜咪图鉴<ExternalLink size={14} /></a></div><h2>举报、投诉与隐私联系</h2><p>帖子、评论、公开阵容与玩家主页均支持站内举报并保留个人处理回执；资料事实误差请优先使用条目页的纠错入口。</p><p>内测运营响应目标为高风险举报 2 小时内响应、一般举报 24 小时内首响；人工服务时段为北京时间每日 09:00—22:00，非服务时段的高风险隐私泄露案件优先隐藏并转值班管理员升级复核（内测阶段尚未建立全天候值班团队）。</p><p>如需查看个人举报处理回执、申请个人数据副本导出或提交账号注销，可直接使用下方站内入口：</p><div className="about-links"><Link to="/me/reports">我的举报回执</Link><Link to="/settings/export">个人数据副本导出</Link><Link to="/settings/deletion">账号注销与撤回</Link></div><h2>关于当前体验</h2><p>社区支持登录后的服务端发布、审核、举报与跨设备云草稿；本机演示内容仅保存在当前浏览器，不会发送给其他玩家。</p><p>图鉴资料与原图从 BWIKI 同步，项目打开时每日检查更新。当前未接入游戏账号互通。</p>{adminUrl && <><h2>运营管理</h2><p>运营后台与社区账号相互独立，进入后仍需使用单独配置的管理员账号和密码验证身份。</p><div className="about-links"><a href={adminUrl} target="_blank" rel="noopener noreferrer">进入运营后台<ExternalLink size={14} /></a></div></>}<Link to="/" className="button primary">回到营地<ArrowRight size={16} /></Link></article>;
 }
 
 export function NotFound() {
